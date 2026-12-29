@@ -40,7 +40,7 @@ function profile(input, complete) {
   }
   return p;
 }
-function roster(row, i) {
+function roster(row, i, existing = false) {
   const mssv = str(row?.mssv, 32).toUpperCase(),
     email = str(row?.email, 254).toLowerCase(),
     id = str(row?.id, 32);
@@ -48,12 +48,12 @@ function roster(row, i) {
     unit = str(row?.unit),
     kind = str(row?.kind) || 'Chính thức';
   check(
-    /^[A-Z0-9_-]+$/.test(mssv) &&
+    (/^[A-Z0-9_-]+$/.test(mssv) ||
+      (existing && (row.mssv == null || (typeof row.mssv === 'string' && !row.mssv.trim())))) &&
       (row?.id == null ||
         (typeof row.id === 'string' && !row.id.trim()) ||
         /^[ĐA-Z0-9_-]+$/i.test(id)) &&
-      fullName &&
-      unit &&
+      (existing || (fullName && unit)) &&
       /^[^\s@]+@st\.uel\.edu\.vn$/.test(email),
     'Dữ liệu đại biểu không hợp lệ ở dòng ' + (i + 2),
   );
@@ -88,6 +88,7 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
     config: 'config',
     delegates: 'roster',
     import: 'roster',
+    'import-preview': 'roster',
     'checkin-gate': 'gate',
     checkin: 'checkin',
   };
@@ -223,29 +224,76 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
     await Delegate.create([{ ...row, gender: b.gender }], { session: s });
     return { id, detail: id };
   });
-  write('import', 'Nhập danh sách', async (b, s) => {
+  async function planImport(b, s = null) {
     check(
-      Array.isArray(b.rows) && b.rows.length && b.rows.length <= 2000,
+      Array.isArray(b?.rows) && b.rows.length && b.rows.length <= 2000,
       'Chọn từ 1 đến 2.000 dòng.',
     );
-    const rows = b.rows.map(roster);
-    const explicit = rows.filter((r) => r.id).map((r) => r.id.toUpperCase());
-    check(new Set(explicit).size === explicit.length, 'Trùng mã đại biểu trong tệp.');
-    for (const k of ['email', 'mssv'])
+    const existing = await Delegate.find({}, 'id email mssv active').session(s).lean();
+    const byEmail = new Map(existing.map((d) => [d.email?.toLowerCase(), d]));
+    const byStudent = new Map(existing.map((d) => [d.mssv?.toUpperCase(), d]));
+    const byCode = new Map(existing.map((d) => [d.id.toUpperCase(), d]));
+    const seen = { email: new Set(), mssv: new Set(), id: new Set() };
+    const rows = [];
+    const results = b.rows.map((input, i) => {
+      const error = (message, status = 409) => ({ error: message, status });
+      let row;
+      try {
+        row = roster(input, i, byEmail.has(str(input?.email, 254).toLowerCase()));
+      } catch (err) {
+        if (!err.safe) throw err;
+        return error('Kiểm tra mã, MSSV, họ tên, Chi đoàn và email UEL.', 400);
+      }
+      const { email, mssv } = row;
+      const id = row.id.toUpperCase();
+      if (seen.email.has(email) || (mssv && seen.mssv.has(mssv)) || (id && seen.id.has(id)))
+        return error('Trùng mã, MSSV hoặc email trong tệp.', 400);
+      seen.email.add(email);
+      seen.mssv.add(mssv);
+      if (id) seen.id.add(id);
+      const match = byEmail.get(email);
+      const student = mssv && byStudent.get(mssv);
+      const code = id && byCode.get(id);
+      if (code && code !== match) return error('Mã ĐB đã thuộc hồ sơ khác.');
+      if (student && student !== match) return error('MSSV đã gắn với email khác.');
+      if (match) {
+        if (match.active === false) return error('Hồ sơ đã rút khỏi danh sách.');
+        if (mssv && match.mssv && match.mssv !== pending(match.id) && student !== match)
+          return error('Email đã gắn với MSSV khác.');
+        return { existingId: match.id };
+      }
+      rows.push(row);
+      return {};
+    });
+    return { rows, results, skipped: results.filter((r) => r.existingId).length };
+  }
+  route('post', 'import-preview', requireAdmin, async ({ body }) => {
+    const { rows, results, skipped } = await planImport(body);
+    return { results, skipped, added: rows.length };
+  });
+  write('import', 'Nhập danh sách', async (b, s) => {
+    const { rows, results, skipped } = await planImport(b, s);
+    const index = results.findIndex((r) => r.error);
+    if (index >= 0)
+      check(false, 'Dòng ' + (index + 2) + ' · ' + results[index].error, results[index].status);
+    check(!skipped || b.skipExisting !== false, 'Có đại biểu đã tồn tại. Chưa nhập dữ liệu.', 409);
+    if (b.expected !== undefined)
       check(
-        new Set(rows.map((r) => r[k])).size === rows.length,
-        'Trùng mã, MSSV hoặc email trong tệp.',
+        Array.isArray(b.expected) &&
+          b.expected.length === results.length &&
+          results.every((r, i) => (r.existingId || null) === b.expected[i]),
+        'Danh sách đã thay đổi. Vui lòng chọn lại tệp để kiểm tra.',
+        409,
       );
-    if (explicit.length) {
-      const conflict = await Delegate.findOne({ id: { $in: explicit } }, 'id')
-        .collation(idCollation)
-        .session(s)
-        .lean();
-      check(!conflict, 'Mã đại biểu đã tồn tại: ' + conflict?.id, 409);
-    }
+    if (!rows.length) return { duplicate: true, added: 0, skipped, assigned: 0 };
     const assigned = await assignMissingIds(Delegate, s, rows);
     await Delegate.insertMany(rows, { session: s, ordered: true });
-    return { detail: rows.length + ' đại biểu', assigned };
+    return {
+      detail: 'Thêm ' + rows.length + ' đại biểu · Bỏ qua ' + skipped,
+      assigned,
+      added: rows.length,
+      skipped,
+    };
   });
   for (const submit of [true, false])
     write(

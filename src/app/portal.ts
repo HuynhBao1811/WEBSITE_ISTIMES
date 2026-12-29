@@ -66,6 +66,12 @@ export class Portal implements OnDestroy {
   draftStatus = '';
   confirmed = false;
   preview: any[] = [];
+  skipExisting = true;
+  importPlan: {
+    added: number;
+    skipped: number;
+    results: { existingId?: string; error?: string }[];
+  } = { added: 0, skipped: 0, results: [] };
   errors: string[] = [];
   adding = false;
   newRow: any = emptyRow();
@@ -414,18 +420,26 @@ export class Portal implements OnDestroy {
         this.preview = [];
         this.errors = [];
         this.adding = false;
-        this.preview = await (await import('./excel')).parse(f);
-        this.errors = validate(this.preview, this.rows);
+        this.skipExisting = true;
+        const rows = await (await import('./excel')).parse(f);
+        this.importPlan = await this.auth.request('import-preview', { rows });
+        this.preview = rows;
+        this.errors = this.importPlan.results.flatMap((r, i) =>
+          r.error ? ['Dòng ' + (i + 2) + ' · ' + r.error] : [],
+        );
       });
   }
   importRows() {
     this.run(async () => {
-      const rows = this.adding ? [this.newRow] : this.preview;
-      this.errors = validate(rows, this.rows, this.adding);
+      if (this.adding) this.errors = validate([this.newRow], this.rows, true);
       if (this.errors.length) return;
       const result = this.adding
         ? await this.auth.request('delegates', this.newRow)
-        : await this.auth.request('import', { rows });
+        : await this.auth.request('import', {
+            rows: this.preview,
+            skipExisting: this.skipExisting,
+            expected: this.importPlan.results.map((r) => r.existingId || null),
+          });
       this.preview = [];
       this.adding = false;
       this.newRow = emptyRow();
@@ -434,8 +448,9 @@ export class Portal implements OnDestroy {
         result.id
           ? 'Đã thêm đại biểu ' + result.id + '.'
           : 'Đã nhập ' +
-              rows.length +
+              result.added +
               ' đại biểu.' +
+              (result.skipped ? ' Đã bỏ qua ' + result.skipped + ' hồ sơ có sẵn.' : '') +
               (result.assigned ? ' Đã tự cấp ' + result.assigned + ' mã.' : ''),
       );
     });

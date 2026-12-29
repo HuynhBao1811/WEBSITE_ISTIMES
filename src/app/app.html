@@ -144,13 +144,17 @@
           }
           @if (tab === 1 && can('roster')) {
             <div class="tools">
-              <button (click)="fileInput.click()">Nhập Excel</button
+              <button [disabled]="busy" (click)="fileInput.click()">Nhập Excel</button
               ><input hidden type="file" accept=".xlsx" #fileInput (change)="file(fileInput)" />
               <button class="plain" (click)="export('Mau-dai-bieu')">Tải mẫu Excel</button>
               <button class="plain" (click)="export('Danh-sach-dai-bieu')">
                 Xuất danh sách lọc
               </button>
-              <button class="plain" (click)="adding = true; errors = []; preview = []">
+              <button
+                class="plain"
+                [disabled]="busy"
+                (click)="adding = true; errors = []; preview = []"
+              >
                 Thêm đại biểu
               </button>
             </div>
@@ -179,6 +183,26 @@
                   </div>
                 } @else {
                   <h2>Xem trước · {{ preview.length }} dòng</h2>
+                  <div class="line">
+                    Đại biểu mới <b>{{ importPlan.added }}</b>
+                  </div>
+                  <div class="line">
+                    Đã có trong danh sách <b>{{ importPlan.skipped }}</b>
+                  </div>
+                  <div class="line">
+                    Dòng cần kiểm tra <b>{{ errors.length }}</b>
+                  </div>
+                  <label>
+                    <input type="checkbox" [(ngModel)]="skipExisting" [disabled]="busy" />
+                    Bỏ qua đại biểu đã có, giữ nguyên hồ sơ cũ
+                  </label>
+                  @if (!skipExisting && importPlan.skipped) {
+                    <div class="alert warn">
+                      Hãy loại các dòng đã có khỏi tệp hoặc bật lại tùy chọn bỏ qua để tiếp tục.
+                    </div>
+                  } @else if (!importPlan.added && !errors.length) {
+                    <p>Tất cả đại biểu đã có trong danh sách. Không cần nhập lại.</p>
+                  }
                   <p>
                     Mã ĐB để trống sẽ được cấp theo thứ tự dòng khi lưu. Mã đã nhập được giữ nguyên.
                   </p>
@@ -186,6 +210,8 @@
                     <table>
                       <thead>
                         <tr>
+                          <th>Dòng</th>
+                          <th>Kết quả đối chiếu</th>
                           @for (h of headers; track h) {
                             <th>{{ h }}</th>
                           }
@@ -193,9 +219,25 @@
                       </thead>
                       <tbody>
                         @for (r of preview; track $index) {
+                          @let result = importPlan.results[$index];
                           <tr>
+                            <td>{{ $index + 2 }}</td>
+                            <td>
+                              {{
+                                result.error ||
+                                  (result.existingId
+                                    ? (skipExisting ? 'Bỏ qua · ' : 'Đã có · ') + result.existingId
+                                    : 'Thêm mới')
+                              }}
+                            </td>
                             @for (k of columns; track k) {
-                              <td>{{ k === 'id' && !r[k] ? 'Tự cấp khi lưu' : r[k] }}</td>
+                              <td>
+                                {{
+                                  k === 'id' && !r[k]
+                                    ? result.existingId || (result.error ? '—' : 'Tự cấp khi lưu')
+                                    : r[k]
+                                }}
+                              </td>
                             }
                           </tr>
                         }
@@ -208,12 +250,24 @@
                 }
                 <div class="tools">
                   <button
-                    [disabled]="busy || (!adding && errors.length > 0)"
+                    [disabled]="
+                      busy ||
+                      (!adding &&
+                        (errors.length > 0 ||
+                          !importPlan.added ||
+                          (!skipExisting && importPlan.skipped > 0)))
+                    "
                     (click)="importRows()"
                   >
-                    Xác nhận thêm
+                    {{
+                      adding ? 'Xác nhận thêm' : 'Xác nhận nhập ' + importPlan.added + ' đại biểu'
+                    }}
                   </button>
-                  <button class="plain" (click)="preview = []; errors = []; adding = false">
+                  <button
+                    class="plain"
+                    [disabled]="busy"
+                    (click)="preview = []; errors = []; adding = false"
+                  >
                     Hủy
                   </button>
                 </div>

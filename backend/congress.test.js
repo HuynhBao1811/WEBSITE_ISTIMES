@@ -62,7 +62,10 @@ test('roster, private survey, password, concurrent scans and frozen reports', as
   await call('import', { rows: [row] });
   await call(
     'import',
-    { rows: [{ ...row, email: 'second@st.uel.edu.vn', mssv: 'K002', id: 'ĐB-002' }, row] },
+    {
+      skipExisting: false,
+      rows: [{ ...row, email: 'second@st.uel.edu.vn', mssv: 'K002', id: 'ĐB-002' }, row],
+    },
     admin,
     409,
   );
@@ -176,6 +179,43 @@ test('roster, private survey, password, concurrent scans and frozen reports', as
   assert.equal(invited.needsIdentity, true);
   assert.equal(invited.mssv, '');
   assert.ok(!invited.qr);
+  const sheet = [
+    { ...row, id: '' },
+    { ...blank(11), email: own.email.toUpperCase(), fullName: 'Không ghi đè' },
+    ...ADMIN_EMAILS.filter((e) => e !== own.email).map((email, i) => ({ ...blank(50 + i), email })),
+    ...Array.from({ length: 144 }, (_, i) => blank(1000 + i)),
+  ];
+  const Delegate = m.model('Delegate');
+  const old = await Delegate.find().sort({ id: 1 }).lean();
+  await call('import-preview', { rows: sheet }, user, 403);
+  const plan = await call('import-preview', { rows: sheet });
+  assert.equal(plan.skipped, 6);
+  assert.equal(plan.added, 144);
+  assert.equal(await Delegate.countDocuments(), old.length);
+  const expected = plan.results.map((r) => r.existingId || null);
+  await call('import', { rows: sheet, expected: [] }, admin, 409);
+  const result = await call('import', { rows: sheet, expected });
+  assert.equal(result.added, 144);
+  assert.equal(result.assigned, 144);
+  assert.equal(result.skipped, 6);
+  const repeat = await call('import', { rows: sheet });
+  assert.equal(repeat.added, 0);
+  assert.equal(repeat.skipped, 150);
+  assert.equal(await Delegate.countDocuments(), old.length + 144);
+  assert.deepEqual(
+    await Delegate.find({ _id: { $in: old.map((d) => d._id) } })
+      .sort({ id: 1 })
+      .lean(),
+    old,
+  );
+  const mismatch = await call('import-preview', { rows: [{ ...blank(600), mssv: row.mssv }] });
+  assert.ok(mismatch.results[0].error);
+  await call(
+    'import',
+    { rows: [{ ...blank(601), email: invited.email, mssv: own.mssv }] },
+    admin,
+    409,
+  );
   await call('survey', survey, otherAdmin, 400);
   const identity = { fullName: 'Test Admin', unit: 'K01', mssv: 'K999' };
   await call('draft', identity, otherAdmin);
