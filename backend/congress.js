@@ -78,9 +78,35 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
     const doc = await Config.findById('current').session(session).lean();
     return { ...defaults, ...doc?.value, checkinOpen: doc?.checkinOpen === true };
   };
+  const required = {
+    audit: 'audit',
+    reports: 'reports',
+    'reports/:id': 'reports',
+    'card/:id': 'qr',
+    config: 'config',
+    delegates: 'roster',
+    import: 'roster',
+    'checkin-gate': 'gate',
+    checkin: 'checkin',
+  };
+  const operations = new Map([
+    ['Lưu thông tin', 'roster'],
+    ['Rút khỏi danh sách', 'roster'],
+    ['Hủy điểm danh', 'checkin'],
+    ['Cấp lại QR', 'qr'],
+    ['Thu hồi QR', 'qr'],
+  ]);
   const route = (method, path, guard, handler) =>
     app[method]('/api/' + path, guard, async (req, res, next) => {
       try {
+        if (guard === requireAdmin) {
+          const key = path === 'manage' ? operations.get(req.body?.action) : required[path];
+          check(
+            key && req.authUser.permissions.includes(key),
+            'Bạn chưa được cấp quyền thực hiện thao tác này.',
+            403,
+          );
+        }
         res.json(await handler(req));
       } catch (err) {
         next(err);
@@ -121,14 +147,33 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
     });
   route('get', 'state', requireUser, async ({ authUser: user }) => {
     const isAdmin = user.role === 'admin';
+    const can = (key) => user.permissions.includes(key);
+    const current = await config();
     const rows = isAdmin ? await Delegate.find(active, '-draft -qr').sort({ id: 1 }).lean() : [];
     const mine = await Delegate.findOne({ ...active, email: user.email }, '-notes').lean();
-    return {
-      user,
-      config: await config(),
-      rows: rows.map(present),
-      mine: present(mine) || null,
-    };
+    let groups = [];
+    if (can('stats')) {
+      const { summarize } = await import('../src/app/statistics.mjs');
+      const entries = Object.entries(fields).map(([key, [label, ...options]]) => ({
+        key,
+        label,
+        options,
+      }));
+      groups = summarize(rows, current, entries);
+    }
+    const visible = rows.map((row) => {
+      const d = present(row);
+      if (can('roster')) return d;
+      const summary = { checkedIn: !!d.checkedIn, submittedAt: !!d.submittedAt };
+      if (can('checkin') || can('qr')) {
+        const { id, fullName, unit, mssv, arrived, absence, needsIdentity } = d;
+        return { ...summary, id, fullName, unit, mssv, arrived, absence, needsIdentity };
+      }
+      if (can('screen') && d.checkedIn)
+        return { ...summary, fullName: d.fullName, unit: d.unit, arrived: d.arrived };
+      return summary;
+    });
+    return { user, config: current, rows: visible, groups, mine: present(mine) || null };
   });
   admin('audit', () => Audit.find().sort({ time: -1 }).limit(200).lean());
   admin('reports', () => Report.find({}, '-rows -config').sort({ time: -1 }).lean());

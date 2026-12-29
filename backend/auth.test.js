@@ -68,9 +68,9 @@ async function fixture(t, email = 'student@st.uel.edu.vn', options = {}) {
     User,
     Session,
     AdminGrant,
-    updateGrant: async (from, to, actor) => {
-      if (from) grants.delete(from);
-      if (to) grants.set(to, { email: to, grantedBy: actor });
+    updateGrant: async (action, email, permissions, actor) => {
+      if (action === 'delete') grants.delete(email);
+      else grants.set(email, { email, permissions, grantedBy: actor });
     },
     googleClient: client,
     config: {
@@ -223,23 +223,26 @@ test('expired sessions cannot authorize admin requests', async (t) => {
   );
 });
 
-test('admin grants persist through Google login and new admins can grant others', async (t) => {
-  const f = await fixture(t, 'ducnh234112e@st.uel.edu.vn');
+test('only the primary admin can assign rights, including after Google login', async (t) => {
+  const f = await fixture(t, 'baohgk24411e@st.uel.edu.vn');
+  const owner = require('./auth').OWNER;
   const initial = await f.callback(await f.start());
   const headers = { Authorization: `Bearer ${initial.token}`, 'Content-Type': 'application/json' };
+  assert.equal((await f.request('/api/auth/admins', { headers })).status, 403);
+  f.grants.set(owner, { email: owner, active: true, owner: true });
   const grant = await f.request('/api/auth/admins', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ email: ' New.Admin@st.uel.edu.vn ' }),
+    body: JSON.stringify({ email: ' New.Admin@st.uel.edu.vn ', permissions: ['checkin'] }),
   });
   assert.equal(grant.status, 200);
-  assert.equal(f.grants.get('new.admin@st.uel.edu.vn').grantedBy, 'ducnh234112e@st.uel.edu.vn');
+  assert.equal(f.grants.get('new.admin@st.uel.edu.vn').grantedBy, 'baohgk24411e@st.uel.edu.vn');
   await f.request('/api/auth/admins', {
     method: 'POST',
     headers,
     body: JSON.stringify({ email: 'new.admin@st.uel.edu.vn' }),
   });
-  assert.equal(f.grants.size, 1);
+  assert.equal(f.grants.size, 2);
   assert.equal(
     (
       await f.request('/api/auth/admins', {
@@ -265,13 +268,14 @@ test('admin grants persist through Google login and new admins can grant others'
       await f.request('/api/auth/admins', {
         method: 'POST',
         headers: addedHeaders,
-        body: JSON.stringify({ email: 'third@st.uel.edu.vn' }),
+        body: JSON.stringify({ email: 'third@st.uel.edu.vn', permissions: ['gate'] }),
       })
     ).status,
-    200,
+    403,
   );
-  const list = await (await f.request('/api/auth/admins', { headers: addedHeaders })).json();
-  assert.equal(list.admins.length, 7);
+  assert.equal((await f.request('/api/auth/admins', { headers: addedHeaders })).status, 403);
+  const list = await (await f.request('/api/auth/admins', { headers })).json();
+  assert.equal(list.admins.length, 6);
   const again = await f.callback(await f.start());
   assert.equal(
     (

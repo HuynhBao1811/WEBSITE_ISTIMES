@@ -1,0 +1,11 @@
+{
+  "roster": "Quản lý hồ sơ, thẩm tra, nhập và xuất danh sách",
+  "qr": "Xem, cấp lại và thu hồi thẻ QR",
+  "checkin": "Quét QR, điểm danh thủ công và hủy điểm danh",
+  "gate": "Mở và đóng cổng điểm danh",
+  "stats": "Xem thống kê tổng hợp",
+  "reports": "Chốt số liệu và tải báo cáo chi tiết",
+  "screen": "Trình chiếu và chào mừng đại biểu",
+  "config": "Cấu hình Đại hội và khóa khai báo",
+  "audit": "Xem nhật ký hoạt động"
+}

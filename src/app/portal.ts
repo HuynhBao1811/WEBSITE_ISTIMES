@@ -1,3 +1,5 @@
+import { NgTemplateOutlet } from '@angular/common';
+import permissionLabels from './permissions.json';
 import { Component, inject, ChangeDetectorRef, OnDestroy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from './services/auth.service';
@@ -14,7 +16,7 @@ import {
 import type { Html5Qrcode } from 'html5-qrcode';
 @Component({
   selector: 'app-portal',
-  imports: [FormsModule],
+  imports: [FormsModule, NgTemplateOutlet],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
@@ -76,10 +78,35 @@ export class Portal implements OnDestroy {
   audit: any[] = [];
   admins: any[] = [];
   grant = '';
-  transferFrom = '';
-  editGrant(email = '') {
-    this.transferFrom = email;
+  permissionOptions = Object.entries(permissionLabels);
+  editing = '';
+  addingAdmin = false;
+  get permissionList() {
+    return [...this.selected];
+  }
+  selected = new Set<string>();
+  editGrant(account?: any) {
+    this.addingAdmin = false;
+    this.editing = account?.email || '';
     this.grant = '';
+    this.selected = new Set(account?.permissions || []);
+  }
+  can(key: string) {
+    return this.user?.permissions?.includes(key) === true;
+  }
+  allowedTab(i: number) {
+    if (!this.admin) return true;
+    return (
+      [
+        true,
+        this.can('roster') || this.can('qr'),
+        this.can('checkin') || this.can('gate'),
+        this.can('stats'),
+        this.can('reports'),
+        this.can('screen'),
+        true,
+      ][i] === true
+    );
   }
   password = '';
   repeat = '';
@@ -163,7 +190,12 @@ export class Portal implements OnDestroy {
       const data = await this.auth.request('state');
       if (v !== this.version || this.destroyed) return;
       const first = !this.user;
-      if (!first && data.user.role !== this.user.role) {
+      if (
+        !first &&
+        (data.user.role !== this.user.role ||
+          (this.admin &&
+            JSON.stringify(data.user.permissions) !== JSON.stringify(this.user.permissions)))
+      ) {
         location.reload();
         return;
       }
@@ -203,7 +235,7 @@ export class Portal implements OnDestroy {
         ['Có mặt', this.present, 'arrived'],
         ['Chưa có mặt', total - this.present, 'missing'],
       ];
-      this.groups = statistics(this.rows, this.config);
+      this.groups = data.groups || [];
       const latest = this.recent[0];
       if (latest?.arrived && latest.arrived !== this.latest) {
         this.latest = latest?.arrived;
@@ -227,6 +259,7 @@ export class Portal implements OnDestroy {
     this.cd.markForCheck();
   }
   go(tab: number, filter = '') {
+    if (!this.allowedTab(tab)) return;
     this.editGrant();
     this.drawer = false;
     this.stop();
@@ -256,8 +289,8 @@ export class Portal implements OnDestroy {
     this.go(0);
   }
   async loadSettings() {
-    this.audit = await this.auth.request('audit');
-    this.admins = (await this.auth.request('auth/admins')).admins;
+    this.audit = this.can('audit') ? await this.auth.request('audit') : [];
+    this.admins = this.user.owner ? (await this.auth.request('auth/admins')).admins : [];
   }
   change() {
     clearTimeout(this.debounce);
@@ -425,11 +458,6 @@ export class Portal implements OnDestroy {
       if (path === 'auth/revoke' && !confirm('Thu hồi quyền quản trị của ' + body.email + '?'))
         return;
       if (path === 'auth/admins' && !confirm('Cấp quyền quản trị cho ' + body.email + '?')) return;
-      if (
-        path === 'auth/admins/transfer' &&
-        !confirm('Chuyển quyền quản trị từ ' + body.email + ' sang ' + body.newEmail + '?')
-      )
-        return;
       await this.auth.request(path, body);
       this.editGrant();
       this.password = this.repeat = this.grant = '';

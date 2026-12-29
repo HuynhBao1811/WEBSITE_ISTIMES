@@ -35,11 +35,14 @@
       <div class="brand"><img src="/logo-istimes.png" alt="IS Times" /></div>
       <nav>
         @for (item of navigation; track item; let i = $index) {
-          <button [class.selected]="tab === i" (click)="go(i)">{{ item }}</button>
+          @if (allowedTab(i)) {
+            <button [class.selected]="tab === i" (click)="go(i)">{{ item }}</button>
+          }
         }
       </nav>
       <div class="foot">
-        {{ user.fullName }}<small>{{ admin ? 'Quản trị viên' : 'Đại biểu' }}</small>
+        {{ user.fullName
+        }}<small>{{ admin ? (user.owner ? 'Admin chính' : 'Quản trị viên') : 'Đại biểu' }}</small>
         <button (click)="auth.logout()">Đăng xuất</button>
       </div>
     </aside>
@@ -82,7 +85,7 @@
             </section>
             <div class="metrics">
               @for (m of metrics; track m[0]) {
-                <button (click)="go(1, m[2])">
+                <button [disabled]="!allowedTab(1)" (click)="go(1, m[2])">
                   {{ m[0] }}<b>{{ m[1] }}</b
                   ><span>{{
                     rows.length
@@ -105,35 +108,41 @@
                 }
                 <div class="line">
                   Chưa khai báo
-                  <button class="plain" (click)="go(1, 'pending')">
+                  <button class="plain" [disabled]="!allowedTab(1)" (click)="go(1, 'pending')">
                     {{ rows.length - submitted }} đại biểu
                   </button>
                 </div>
-                <button class="plain" (click)="go(1, 'review')">Xem hồ sơ cần xác minh</button>
+                @if (can('roster')) {
+                  <button class="plain" (click)="go(1, 'review')">Xem hồ sơ cần xác minh</button>
+                }
               </section>
               <section>
-                <h2>Điểm danh gần nhất</h2>
-                @for (r of recent.slice(0, 5); track r.id) {
-                  <div class="line">
-                    {{ r.fullName }} <small>{{ time(r.arrived) }}</small>
-                  </div>
-                } @empty {
-                  <p>Chưa ghi nhận đại biểu đến.</p>
+                @if (can('roster') || can('checkin') || can('screen') || can('qr')) {
+                  <h2>Điểm danh gần nhất</h2>
+                  @for (r of recent.slice(0, 5); track r.id) {
+                    <div class="line">
+                      {{ r.fullName }} <small>{{ time(r.arrived) }}</small>
+                    </div>
+                  } @empty {
+                    <p>Chưa ghi nhận đại biểu đến.</p>
+                  }
                 }
                 <p>
                   Cổng điểm danh <b>{{ config.checkinOpen ? 'đang mở' : 'đang đóng' }}</b>
                 </p>
-                <button (click)="go(2)">Quản lý điểm danh</button>
+                @if (allowedTab(2)) {
+                  <button (click)="go(2)">Quản lý điểm danh</button>
+                }
               </section>
             </div>
-            @if (!rows.length) {
+            @if (!rows.length && can('roster')) {
               <section>
                 Hãy nhập danh sách triệu tập để bắt đầu.
                 <button (click)="go(1)">Quản lý đại biểu</button>
               </section>
             }
           }
-          @if (tab === 1) {
+          @if (tab === 1 && can('roster')) {
             <div class="tools">
               <button (click)="fileInput.click()">Nhập Excel</button
               ><input hidden type="file" accept=".xlsx" #fileInput (change)="file(fileInput)" />
@@ -213,64 +222,72 @@
               <h2 aria-live="polite">
                 Cổng điểm danh {{ config.checkinOpen ? 'đang mở' : 'đang đóng' }}
               </h2>
-              <button
-                [class.plain]="config.checkinOpen"
-                [disabled]="busy || offline"
-                (click)="setCheckinGate(!config.checkinOpen)"
-              >
-                {{ config.checkinOpen ? 'Đóng cổng điểm danh' : 'Mở cổng điểm danh' }}
-              </button>
+              @if (can('gate')) {
+                <button
+                  [class.plain]="config.checkinOpen"
+                  [disabled]="busy || offline"
+                  (click)="setCheckinGate(!config.checkinOpen)"
+                >
+                  {{ config.checkinOpen ? 'Đóng cổng điểm danh' : 'Mở cổng điểm danh' }}
+                </button>
+              }
             </section>
-            <div class="grid">
-              <section>
-                <h2>Quét thẻ đại biểu</h2>
-                <div id="reader"></div>
-                <div class="tools">
-                  <button
-                    [disabled]="busy || !config.checkinOpen"
-                    (click)="camera ? stop() : start()"
-                  >
-                    {{ camera ? 'Tắt camera' : 'Mở camera' }}
-                  </button>
-                </div>
-                <form class="tools" (ngSubmit)="scan(code, true)">
-                  <input
-                    name="code"
-                    [disabled]="!config.checkinOpen || busy"
-                    [(ngModel)]="code"
-                    placeholder="MSSV hoặc mã đại biểu"
-                    required
-                  /><button [disabled]="scanning || busy || !config.checkinOpen">Điểm danh</button>
-                </form>
-              </section>
-              <section aria-live="polite">
-                <h2>{{ present }} / {{ rows.length }} đại biểu có mặt</h2>
-                @if (!config.checkinOpen) {
-                  <p>
-                    Quét QR và nhập mã thủ công đang tạm dừng trên tất cả thiết bị. Các lượt đã ghi
-                    nhận được giữ nguyên.
-                  </p>
-                } @else if (scanResult) {
-                  <div class="alert" [class.warn]="scanResult.duplicate">
-                    {{ scanResult.duplicate ? 'Đã điểm danh trước đó' : 'Điểm danh thành công' }}
+            @if (can('checkin')) {
+              <div class="grid">
+                <section>
+                  <h2>Quét thẻ đại biểu</h2>
+                  <div id="reader"></div>
+                  <div class="tools">
+                    <button
+                      [disabled]="busy || !config.checkinOpen"
+                      (click)="camera ? stop() : start()"
+                    >
+                      {{ camera ? 'Tắt camera' : 'Mở camera' }}
+                    </button>
                   </div>
-                  <h2>{{ scanResult.fullName }}</h2>
-                  <p>{{ scanResult.detail }} · {{ scanResult.unit }}</p>
-                  {{ time(scanResult.arrived) }}
-                } @else {
-                  <p>Đưa mã QR vào khung hình hoặc nhập mã để điểm danh thủ công.</p>
-                }
-              </section>
-            </div>
+                  <form class="tools" (ngSubmit)="scan(code, true)">
+                    <input
+                      name="code"
+                      [disabled]="!config.checkinOpen || busy"
+                      [(ngModel)]="code"
+                      placeholder="MSSV hoặc mã đại biểu"
+                      required
+                    /><button [disabled]="scanning || busy || !config.checkinOpen">
+                      Điểm danh
+                    </button>
+                  </form>
+                </section>
+                <section aria-live="polite">
+                  <h2>{{ present }} / {{ rows.length }} đại biểu có mặt</h2>
+                  @if (!config.checkinOpen) {
+                    <p>
+                      Quét QR và nhập mã thủ công đang tạm dừng trên tất cả thiết bị. Các lượt đã
+                      ghi nhận được giữ nguyên.
+                    </p>
+                  } @else if (scanResult) {
+                    <div class="alert" [class.warn]="scanResult.duplicate">
+                      {{ scanResult.duplicate ? 'Đã điểm danh trước đó' : 'Điểm danh thành công' }}
+                    </div>
+                    <h2>{{ scanResult.fullName }}</h2>
+                    <p>{{ scanResult.detail }} · {{ scanResult.unit }}</p>
+                    {{ time(scanResult.arrived) }}
+                  } @else {
+                    <p>Đưa mã QR vào khung hình hoặc nhập mã để điểm danh thủ công.</p>
+                  }
+                </section>
+              </div>
+            }
           }
-          @if (tab === 1 || tab === 2) {
+          @if (tab === 1 || (tab === 2 && can('checkin'))) {
             <section>
               <div class="tools">
                 <input
                   type="search"
                   [(ngModel)]="search"
                   (ngModelChange)="page = 0"
-                  placeholder="Tìm họ tên, mã, MSSV, email"
+                  [placeholder]="
+                    can('roster') ? 'Tìm họ tên, mã, MSSV, email' : 'Tìm họ tên, mã, MSSV'
+                  "
                 />
                 <select [(ngModel)]="unit" (ngModelChange)="page = 0">
                   <option value="">Tất cả Chi đoàn</option>
@@ -284,7 +301,9 @@
                   <option value="pending">Chưa khai báo</option>
                   <option value="arrived">Có mặt</option>
                   <option value="missing">Chưa có mặt</option>
-                  <option value="review">Cần xác minh</option>
+                  @if (can('roster')) {
+                    <option value="review">Cần xác minh</option>
+                  }
                 </select>
               </div>
               <div class="scroll roster">
@@ -306,7 +325,7 @@
                         <td data-label="Mã ĐB">{{ r.id }}</td>
                         <td>
                           <button class="link" (click)="open(r)">
-                            {{ r.fullName || r.email }}
+                            {{ r.fullName || r.email || r.id }}
                           </button>
                         </td>
                         <td data-label="MSSV">{{ r.mssv || 'Chờ khai báo' }}</td>
@@ -379,103 +398,156 @@
             }
           }
           @if (tab === 6) {
-            <section>
-              <h2>Cấu hình Đại hội</h2>
-              <label>Tên Đại hội<input [(ngModel)]="settings.title" /></label>
-              <div class="grid">
-                <label>Nhiệm kỳ<input [(ngModel)]="settings.term" /></label
-                ><label>Địa điểm<input [(ngModel)]="settings.place" /></label>
-                <label>Ngày tổ chức<input type="date" [(ngModel)]="settings.date" /></label>
-                <label
-                  >Giờ tính đến muộn (Việt Nam)<input type="time" [(ngModel)]="settings.late"
-                /></label>
-              </div>
-              <label><input type="checkbox" [(ngModel)]="settings.locked" /> Khóa khai báo</label>
-              <button (click)="save('config', settings)">Lưu cấu hình</button>
-            </section>
-            <section>
-              <h2>Tài khoản quản trị</h2>
-              <p>
-                Chuyển hoặc thu hồi quyền quản trị vẫn giữ nguyên hồ sơ đại biểu của từng người.
-              </p>
-              @for (a of admins; track a.email) {
-                <div class="line admin-line">
-                  <span>{{ a.email }}</span>
-                  @if (a.email === user.email) {
-                    <small>Tài khoản hiện tại</small>
-                  } @else {
-                    <button class="plain" [disabled]="busy" (click)="editGrant(a.email)">
-                      Chuyển quyền
-                    </button>
-                    <button
-                      class="plain"
-                      [disabled]="busy"
-                      (click)="save('auth/revoke', { email: a.email })"
+            @if (can('config')) {
+              <section>
+                <h2>Cấu hình Đại hội</h2>
+                <label>Tên Đại hội<input [(ngModel)]="settings.title" /></label>
+                <div class="grid">
+                  <label>Nhiệm kỳ<input [(ngModel)]="settings.term" /></label
+                  ><label>Địa điểm<input [(ngModel)]="settings.place" /></label>
+                  <label>Ngày tổ chức<input type="date" [(ngModel)]="settings.date" /></label>
+                  <label
+                    >Giờ tính đến muộn (Việt Nam)<input type="time" [(ngModel)]="settings.late"
+                  /></label>
+                </div>
+                <label><input type="checkbox" [(ngModel)]="settings.locked" /> Khóa khai báo</label>
+                <button (click)="save('config', settings)">Lưu cấu hình</button>
+              </section>
+            }
+            @if (user.owner) {
+              <section>
+                <h2>Phân quyền quản trị</h2>
+                <p>
+                  Chỉ Admin chính được phân quyền. Thay đổi quyền quản trị vẫn giữ nguyên hồ sơ đại
+                  biểu.
+                </p>
+                @for (a of admins; track a.email) {
+                  <div class="line admin-line">
+                    <span
+                      >{{ a.email
+                      }}<small>{{
+                        a.owner
+                          ? 'Admin chính · Toàn quyền'
+                          : a.permissions.length + ' / ' + permissionOptions.length + ' quyền'
+                      }}</small></span
                     >
-                      Thu hồi
-                    </button>
-                  }
-                </div>
-              }
-              <form
-                ngNativeValidate
-                (ngSubmit)="
-                  transferFrom
-                    ? save('auth/admins/transfer', { email: transferFrom, newEmail: grant.trim() })
-                    : save('auth/admins', { email: grant.trim() })
-                "
-              >
-                <label>
-                  {{
-                    transferFrom
-                      ? 'Chuyển quyền của ' + transferFrom + ' sang'
-                      : 'Cấp quyền quản trị cho'
-                  }}
-                  <input
-                    type="email"
-                    required
-                    name="grant"
-                    [(ngModel)]="grant"
-                    placeholder="Email @st.uel.edu.vn"
-                  />
-                </label>
-                <div class="tools">
-                  <button [disabled]="busy || !grant.trim()">
-                    {{ transferFrom ? 'Xác nhận chuyển quyền' : 'Cấp quyền quản trị' }}
-                  </button>
-                  @if (transferFrom) {
-                    <button class="plain" type="button" [disabled]="busy" (click)="editGrant()">
-                      Hủy
-                    </button>
-                  }
-                </div>
-              </form>
-            </section>
-            <section>
-              <h2>Nhật ký hoạt động</h2>
-              <div class="scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Thời gian</th>
-                      <th>Tài khoản</th>
-                      <th>Thao tác</th>
-                      <th>Chi tiết</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (a of audit; track a._id) {
-                      <tr>
-                        <td>{{ time(a.time) }}</td>
-                        <td>{{ a.actor }}</td>
-                        <td>{{ a.action }}</td>
-                        <td>{{ a.detail }}</td>
-                      </tr>
+                    @if (!a.owner) {
+                      @if (a.email.endsWith('@st.uel.edu.vn')) {
+                        <button
+                          class="plain"
+                          [disabled]="busy"
+                          [attr.aria-expanded]="editing === a.email"
+                          (click)="editGrant(editing === a.email ? undefined : a)"
+                        >
+                          Phân quyền
+                        </button>
+                      }
+                      <button
+                        class="plain"
+                        [disabled]="busy"
+                        (click)="save('auth/revoke', { email: a.email })"
+                      >
+                        Thu hồi
+                      </button>
                     }
-                  </tbody>
-                </table>
-              </div>
-            </section>
+                  </div>
+                  @if (editing === a.email) {
+                    <ng-container *ngTemplateOutlet="rights"></ng-container>
+                  }
+                }
+                @if (!editing) {
+                  @if (addingAdmin) {
+                    <ng-container *ngTemplateOutlet="rights"></ng-container>
+                  } @else {
+                    <button (click)="editGrant(); addingAdmin = true">Thêm quản trị viên</button>
+                  }
+                }
+                <ng-template #rights>
+                  <form
+                    class="permissions"
+                    ngNativeValidate
+                    (ngSubmit)="
+                      save(editing ? 'auth/admins/permissions' : 'auth/admins', {
+                        email: editing || grant.trim(),
+                        permissions: permissionList,
+                      })
+                    "
+                  >
+                    @if (!editing) {
+                      <label
+                        >Email UEL<input
+                          type="email"
+                          name="grant"
+                          required
+                          [(ngModel)]="grant"
+                          placeholder="Email @st.uel.edu.vn"
+                      /></label>
+                    }
+                    <fieldset [disabled]="busy">
+                      <legend>
+                        Quyền nghiệp vụ · {{ selected.size }}/{{ permissionOptions.length }}
+                      </legend>
+                      @if (!selected.size) {
+                        <p>
+                          Chưa chọn quyền nào. Tài khoản chỉ xem được tổng quan và cài đặt cá nhân
+                          trong trang quản trị.
+                        </p>
+                      }
+                      <div class="permission-grid">
+                        @for (option of permissionOptions; track option[0]) {
+                          <label
+                            ><input
+                              type="checkbox"
+                              [checked]="selected.has(option[0])"
+                              (change)="
+                                selected.has(option[0])
+                                  ? selected.delete(option[0])
+                                  : selected.add(option[0])
+                              "
+                            />{{ option[1] }}</label
+                          >
+                        }
+                      </div>
+                    </fieldset>
+                    <div class="tools">
+                      <button [disabled]="busy || (!editing && !grant.trim())">
+                        {{ editing ? 'Lưu phân quyền' : 'Cấp quyền quản trị' }}
+                      </button>
+                      <button type="button" class="plain" [disabled]="busy" (click)="editGrant()">
+                        Hủy
+                      </button>
+                    </div>
+                  </form>
+                </ng-template>
+              </section>
+            }
+            @if (can('audit')) {
+              <section>
+                <h2>Nhật ký hoạt động</h2>
+                <div class="scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Thời gian</th>
+                        <th>Tài khoản</th>
+                        <th>Thao tác</th>
+                        <th>Chi tiết</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (a of audit; track a._id) {
+                        <tr>
+                          <td>{{ time(a.time) }}</td>
+                          <td>{{ a.actor }}</td>
+                          <td>{{ a.action }}</td>
+                          <td>{{ a.detail }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            }
           }
         } @else if (mine) {
           @if (tab === 0) {
@@ -727,45 +799,49 @@
         @if (message) {
           <div class="alert warn">{{ message }}</div>
         }
-        <p>{{ detail.email }}</p>
+        <p>{{ detail.fullName }} · {{ detail.email || detail.mssv }}</p>
         @if (detail.needsIdentity) {
           <p>Đang chờ đại biểu tự khai báo thông tin.</p>
         } @else {
-          <p>{{ detail.mssv }} · {{ detail.kind }}</p>
-          @if (!detail.profile && detail.gender) {
-            <p>Giới tính · {{ detail.gender }}</p>
-          }
-          <label>Họ và tên<input [(ngModel)]="detail.fullName" /></label>
-          <label>Chi đoàn<input [(ngModel)]="detail.unit" /></label>
-          <label
-            >Thẩm tra<select [(ngModel)]="detail.review" [disabled]="detail.email === user.email">
-              <option>Theo danh sách</option>
-              <option>Cần xác minh</option>
-              <option>Không đủ tư cách</option>
-            </select></label
-          >
-          @if (detail.email === user.email) {
-            <p>Vui lòng nhờ quản trị viên khác thẩm tra hồ sơ của bạn.</p>
-          }
-          @if (!detail.checkedIn) {
+          @if (can('roster')) {
+            <p>{{ detail.mssv }} · {{ detail.kind }}</p>
+            @if (!detail.profile && detail.gender) {
+              <p>Giới tính · {{ detail.gender }}</p>
+            }
+            <label>Họ và tên<input [(ngModel)]="detail.fullName" /></label>
+            <label>Chi đoàn<input [(ngModel)]="detail.unit" /></label>
             <label
-              >Vắng mặt<select [(ngModel)]="detail.absence">
-                <option value="">Chưa đến</option>
-                <option>Vắng có phép</option>
-                <option>Vắng không phép</option>
+              >Thẩm tra<select [(ngModel)]="detail.review" [disabled]="detail.email === user.email">
+                <option>Theo danh sách</option>
+                <option>Cần xác minh</option>
+                <option>Không đủ tư cách</option>
               </select></label
             >
-          }
-          <label>Ghi chú<input maxlength="500" [(ngModel)]="detail.notes" /></label
-          ><button (click)="manage('Lưu thông tin')">Lưu thông tin</button>
-          @if (detail.profile) {
-            <h3>Khai báo · {{ time(detail.submittedAt) }}</h3>
-            <p>Ngày sinh · {{ detail.profile.dob }}</p>
-            @for (f of entries; track f.key) {
-              <div class="line">
-                {{ f.label }} <b>{{ detail.profile[f.key] || '—' }}</b>
-              </div>
+            @if (detail.email === user.email) {
+              <p>Vui lòng nhờ quản trị viên khác thẩm tra hồ sơ của bạn.</p>
             }
+            @if (!detail.checkedIn) {
+              <label
+                >Vắng mặt<select [(ngModel)]="detail.absence">
+                  <option value="">Chưa đến</option>
+                  <option>Vắng có phép</option>
+                  <option>Vắng không phép</option>
+                </select></label
+              >
+            }
+            <label>Ghi chú<input maxlength="500" [(ngModel)]="detail.notes" /></label
+            ><button (click)="manage('Lưu thông tin')">Lưu thông tin</button>
+            @if (detail.profile) {
+              <h3>Khai báo · {{ time(detail.submittedAt) }}</h3>
+              <p>Ngày sinh · {{ detail.profile.dob }}</p>
+              @for (f of entries; track f.key) {
+                <div class="line">
+                  {{ f.label }} <b>{{ detail.profile[f.key] || '—' }}</b>
+                </div>
+              }
+            }
+          }
+          @if (can('qr') && detail.submittedAt) {
             <div class="tools">
               <button (click)="run(showSelected)">Xem QR</button
               ><button class="plain" (click)="manage('Cấp lại QR')">Cấp lại QR</button
@@ -780,11 +856,13 @@
             }
           }
         }
-        <label>Lý do hủy điểm danh hoặc rút đại biểu<input [(ngModel)]="reason" /></label>
-        @if (detail.checkedIn) {
-          <button class="plain" (click)="manage('Hủy điểm danh')">Hủy điểm danh</button>
-        } @else {
-          <button class="plain" (click)="manage('Rút khỏi danh sách')">Rút khỏi danh sách</button>
+        @if ((detail.checkedIn && can('checkin')) || (!detail.checkedIn && can('roster'))) {
+          <label>Lý do hủy điểm danh hoặc rút đại biểu<input [(ngModel)]="reason" /></label>
+          @if (detail.checkedIn) {
+            <button class="plain" (click)="manage('Hủy điểm danh')">Hủy điểm danh</button>
+          } @else {
+            <button class="plain" (click)="manage('Rút khỏi danh sách')">Rút khỏi danh sách</button>
+          }
         }
       </div>
     }

@@ -30,7 +30,17 @@ async function enroll(mongoose, emails) {
       const grant = await AdminGrant.findOne({ email }).session(session);
       if (grant?.active === false) throw new Error('Quyền đã bị thu hồi.');
       if (!grant) {
-        await AdminGrant.create([{ email, active: true, grantedBy: 'Hệ thống' }], { session });
+        await AdminGrant.create(
+          [
+            {
+              email,
+              active: true,
+              owner: email === require('./auth').OWNER,
+              grantedBy: 'Hệ thống',
+            },
+          ],
+          { session },
+        );
         granted.push(email);
       }
       await User.updateOne(
@@ -52,19 +62,17 @@ async function enroll(mongoose, emails) {
       added.push(id);
     }
     if (granted.length)
-      await mongoose
-        .model('Audit')
-        .create(
-          [
-            {
-              actor: 'Hệ thống',
-              action: 'Khởi tạo quyền quản trị',
-              detail: granted.join(', '),
-              time: new Date(),
-            },
-          ],
-          { session },
-        );
+      await mongoose.model('Audit').create(
+        [
+          {
+            actor: 'Hệ thống',
+            action: 'Khởi tạo quyền quản trị',
+            detail: granted.join(', '),
+            time: new Date(),
+          },
+        ],
+        { session },
+      );
     if (added.length)
       await mongoose.model('Audit').create(
         [

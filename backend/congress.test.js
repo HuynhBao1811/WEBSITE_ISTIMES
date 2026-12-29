@@ -34,7 +34,7 @@ test('roster, private survey, password, concurrent scans and frozen reports', as
     });
     return token;
   }
-  const admin = await session(require('./auth').ADMIN_EMAILS[0]),
+  const admin = await session(require('./auth').OWNER),
     email = 'test@st.uel.edu.vn',
     user = await session(email);
   async function call(path, body, token = admin, status = 200) {
@@ -47,7 +47,14 @@ test('roster, private survey, password, concurrent scans and frozen reports', as
     assert.equal(response.status, status, path + ' ' + JSON.stringify(data));
     return data;
   }
-  assert.equal((await call('index?route=state')).user.role, 'admin');
+  await m.model('AdminGrant').create({
+    email: require('./auth').OWNER,
+    owner: true,
+    active: true,
+    grantedBy: 'Test',
+  });
+  assert.equal((await call('index?route=state')).user.owner, true);
+  assert.equal((await call('auth/admins')).admins.filter((a) => a.owner).length, 1);
   await call('state', null, '', 401);
   assert.equal((await call('state', null, user)).mine, null);
   await call('survey', {}, user, 403);
@@ -165,23 +172,42 @@ test('roster, private survey, password, concurrent scans and frozen reports', as
   assert.ok(completed.qr);
   await call('config', { title: 'Test', date: '2027-01-17', locked: true });
   await call('survey', survey, user, 409);
-  await call('auth/admins', { email: 'extra@st.uel.edu.vn' });
-  await call('auth/revoke', { email: 'extra@st.uel.edu.vn' });
-  const transfer = { email: invited.email, newEmail: email };
-  await call('auth/admins/transfer', transfer, user, 403);
-  await call('auth/admins/transfer', { ...transfer, email: before.user.email }, admin, 400);
+  const extra = { email: 'extra@st.uel.edu.vn', permissions: ['checkin'] };
+  await call('auth/admins', extra, otherAdmin, 403);
+  await call('auth/admins', extra);
+  await call('auth/revoke', extra);
+  const limit = { email: invited.email, permissions: ['checkin'] };
+  await call('auth/admins/permissions', limit, otherAdmin, 403);
+  await call('auth/revoke', { email: before.user.email }, otherAdmin, 403);
   await call('auth/revoke', { email: before.user.email }, admin, 400);
-  await call('auth/admins/transfer', { ...transfer, newEmail: 'other@example.org' }, admin, 400);
-  await call('auth/admins/transfer', { ...transfer, newEmail: before.user.email }, admin, 409);
-  assert.equal((await call('state', null, otherAdmin)).user.role, 'admin');
-  await call('auth/admins/transfer', transfer);
+  await call('auth/admins/permissions', { ...limit, permissions: ['owner'] }, admin, 400);
+  await call('auth/admins/permissions', limit);
+  const limited = await call('state', null, otherAdmin);
+  assert.deepEqual(limited.user.permissions, ['checkin']);
+  assert.equal(limited.mine.qr, completed.qr);
+  assert.ok(limited.rows.every((r) => !r.profile && !r.email && !r.qr));
+  assert.equal(limited.groups.length, 0);
+  for (const path of ['reports', 'audit', 'auth/admins', 'card/' + own.id, 'reports/' + report.id])
+    await call(path, null, otherAdmin, 403);
+  for (const path of ['config', 'checkin-gate', 'delegates', 'import', 'reports'])
+    await call(path, {}, otherAdmin, 403);
+  for (const action of ['Lưu thông tin', 'Rút khỏi danh sách', 'Cấp lại QR', 'Thu hồi QR'])
+    await call('manage', { id: own.id, action }, otherAdmin, 403);
+  assert.ok((await call('checkin', { code: own.qr }, otherAdmin)).duplicate);
+  await call('auth/admins/permissions', { ...limit, permissions: ['stats', 'gate'] });
+  const summary = await call('state', null, otherAdmin);
+  assert.ok(summary.groups.length);
+  assert.ok(summary.rows.every((r) => !r.fullName && !r.mssv && !r.profile));
+  await call('checkin-gate', { open: false }, otherAdmin);
+  await call('checkin', { code: own.qr }, otherAdmin, 403);
+  await call('auth/admins/permissions', { ...limit, permissions: [] });
+  const noRights = await call('state', null, otherAdmin);
+  assert.deepEqual(noRights.user.permissions, []);
+  assert.equal(noRights.mine.qr, completed.qr);
+  await call('checkin-gate', { open: true }, otherAdmin, 403);
+  await call('auth/revoke', limit);
   await call('state', null, otherAdmin, 401);
-  await call('state', null, user, 401);
-  const transferred = (await call('auth/admins')).admins;
-  assert.ok(!transferred.some((a) => a.email === invited.email));
-  assert.ok(transferred.some((a) => a.email === email));
   assert.equal((await m.model('Delegate').findOne({ email: invited.email })).qr, completed.qr);
-  await call('auth/revoke', { email });
-  await call('auth/admins', { email: invited.email });
+  await call('auth/admins', limit);
   assert.equal((await call('auth/admins')).admins.length, require('./auth').ADMIN_EMAILS.length);
 });

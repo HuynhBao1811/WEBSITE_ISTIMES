@@ -88,7 +88,9 @@ const AdminGrant = mongoose.model(
     {
       email: { type: String, required: true, unique: true, lowercase: true, trim: true },
       grantedBy: { type: String, required: true },
+      owner: Boolean,
       active: Boolean,
+      permissions: { type: [String], default: undefined },
       createdAt: { type: Date, default: Date.now },
     },
     { collection: 'admin_grants' },
@@ -104,9 +106,8 @@ const {
   AdminGrant,
   Delegate,
   Attempt,
-  updateGrant: (from, to, actor, tokenHash) =>
+  updateGrant: (action, email, permissions, actor, tokenHash) =>
     mongoose.connection.transaction(async (session) => {
-      // Revoking this actor deletes the same session, serializing concurrent changes.
       const touched = await Session.updateOne(
         { tokenHash, expiresAt: { $gt: new Date() } },
         { $inc: { grantRevision: 1 } },
@@ -114,19 +115,20 @@ const {
       );
       if (!touched.matchedCount)
         throw Object.assign(new Error(), { status: 401, safe: 'Phiên đăng nhập đã hết hạn.' });
-      const isAdmin = async (email) =>
-        roleForEmail(email, await AdminGrant.findOne({ email }).session(session)) === 'admin';
-      if (from && !(await isAdmin(from)))
-        throw Object.assign(new Error(), { status: 409, safe: 'Quyền quản trị đã bị thu hồi.' });
-      if (to && (await isAdmin(to)))
-        throw Object.assign(new Error(), { status: 409, safe: 'Email này đã có quyền quản trị.' });
-      for (const email of [from, to].filter(Boolean)) {
-        const active = email === to;
-        await AdminGrant.updateOne(
-          { email },
-          { $set: { active, grantedBy: actor, createdAt: new Date() } },
-          { session, upsert: true },
-        );
+      const grant = await AdminGrant.findOne({ email }).session(session);
+      const exists = roleForEmail(email, grant) === 'admin';
+      if (exists !== (action !== 'create'))
+        throw Object.assign(new Error(), {
+          status: 409,
+          safe: exists ? 'Email này đã có quyền quản trị.' : 'Quyền quản trị đã bị thu hồi.',
+        });
+      const active = action !== 'delete';
+      await AdminGrant.updateOne(
+        { email },
+        { $set: { active, permissions, grantedBy: actor, createdAt: new Date() } },
+        { session, upsert: true },
+      );
+      if (action !== 'update') {
         const user = await User.findOneAndUpdate(
           { email },
           { $set: { role: active ? 'admin' : 'user' } },
@@ -139,13 +141,15 @@ const {
           {
             time: new Date(),
             actor,
-            action:
-              from && to
-                ? 'Chuyển quyền quản trị'
-                : to
-                  ? 'Cấp quyền quản trị'
-                  : 'Thu hồi quyền quản trị',
-            detail: [from, to].filter(Boolean).join(' → '),
+            action: {
+              create: 'Cấp quyền quản trị',
+              update: 'Phân quyền quản trị',
+              delete: 'Thu hồi quyền quản trị',
+            }[action],
+            detail: [
+              email,
+              ...permissions.map((k) => require('../src/app/permissions.json')[k]),
+            ].join(' · '),
           },
         ],
         { session },

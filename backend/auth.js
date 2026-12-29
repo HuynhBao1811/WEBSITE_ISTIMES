@@ -2,11 +2,18 @@ const express = require('express');
 const crypto = require('crypto');
 const { OAuth2Client } = require('google-auth-library');
 
+const OWNER = 'baohgk24411e@st.uel.edu.vn';
+const isOwner = (email, grant) => email === OWNER && grant?.active === true && grant.owner === true;
+const permissions = Object.keys(require('../src/app/permissions.json'));
+const rights = (grant) =>
+  grant?.permissions == null
+    ? permissions
+    : permissions.filter((k) => grant.permissions.includes(k));
 const ADMIN_EMAILS = [
   'khoihak25416@st.uel.edu.vn',
   'vyvhpk25411e@st.uel.edu.vn',
   'anhtnk25406@st.uel.edu.vn',
-  'baohgk24411e@st.uel.edu.vn',
+  OWNER,
   'ducnh234112e@st.uel.edu.vn',
 ];
 const roleForEmail = (email, grant) => {
@@ -205,10 +212,16 @@ function createAuth({
       });
       const user = session && (await User.findById(session.userId));
       if (!user) return res.status(401).json({ message: 'Phiên đăng nhập đã hết hạn.' });
-      const role = await effectiveRole(user.email);
+      const grant = await AdminGrant.findOne({ email: user.email });
+      const role = roleForEmail(user.email, grant);
       if (!(await allowed(user.email, role)))
         return res.status(403).json({ message: 'Tài khoản không còn quyền truy cập.' });
-      req.authUser = publicUser(user, role);
+      const owner = isOwner(user.email, grant);
+      req.authUser = {
+        ...publicUser(user, role),
+        owner,
+        permissions: role === 'admin' ? (owner ? permissions : rights(grant)) : [],
+      };
       req.googleAt = session.googleAt;
       req.authTokenHash = hash(token);
       next();
@@ -224,47 +237,63 @@ function createAuth({
       next();
     },
   ];
-  router.get('/auth/admins', requireAdmin, async (_req, res) => {
+  const ownerOnly = [
+    ...requireAdmin,
+    (req, res, next) => {
+      if (!req.authUser.owner)
+        return res.status(403).json({ message: 'Chỉ Admin chính được phân quyền.' });
+      next();
+    },
+  ];
+  router.get('/auth/admins', ownerOnly, async (_req, res, next) => {
     try {
       const grants = await AdminGrant.find().sort({ createdAt: -1 }).lean();
-      res.set('Cache-Control', 'no-store');
-      const admins = new Map(ADMIN_EMAILS.map((email) => [email, { email, builtIn: true }]));
-      for (const { email, grantedBy, createdAt, active } of grants) {
-        if (active === false) admins.delete(email);
-        else
-          admins.set(email, { email, grantedBy, createdAt, builtIn: ADMIN_EMAILS.includes(email) });
-      }
-      res.json({ admins: [...admins.values()] });
-    } catch {
-      res.status(503).json({ message: 'Chưa thể tải danh sách quản trị viên.' });
+      const byEmail = new Map(grants.map((g) => [g.email, g]));
+      const admins = [...new Set([OWNER, ...ADMIN_EMAILS, ...byEmail.keys()])]
+        .filter((email) => roleForEmail(email, byEmail.get(email)) === 'admin')
+        .map((email) => ({
+          email,
+          owner: isOwner(email, byEmail.get(email)),
+          permissions: isOwner(email, byEmail.get(email))
+            ? permissions
+            : rights(byEmail.get(email)),
+        }));
+      res.set('Cache-Control', 'no-store').json({ admins });
+    } catch (err) {
+      next(err);
     }
   });
-  const emailOf = (value) => (typeof value === 'string' ? value.trim().toLowerCase() : '');
   const changeAdmin = (action) => async (req, res, next) => {
-    const email = emailOf(req.body?.email);
-    const from = action === 'create' ? null : email;
-    const to =
-      action === 'delete' ? null : action === 'update' ? emailOf(req.body?.newEmail) : email;
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     if (
-      [from, to].some(
-        (e) => e !== null && (e.length > 254 || !/^[^\s@]+@st\.uel\.edu\.vn$/.test(e)),
-      )
+      !email ||
+      email === OWNER ||
+      email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+$/.test(email) ||
+      (action !== 'delete' && !email.endsWith('@st.uel.edu.vn'))
     )
-      return res.status(400).json({ message: 'Vui lòng nhập email @st.uel.edu.vn hợp lệ.' });
-    if (from === req.authUser.email || from === to)
       return res
         .status(400)
-        .json({ message: 'Không thể tự chuyển, thu hồi quyền hoặc chọn trùng email.' });
+        .json({ message: 'Không thể thay đổi tài khoản này. Kiểm tra email UEL.' });
+    const keys = action === 'delete' ? [] : req.body.permissions;
+    if (!Array.isArray(keys) || !keys.every((k) => permissions.includes(k)))
+      return res.status(400).json({ message: 'Danh sách quyền không hợp lệ.' });
     try {
-      await updateGrant(from, to, req.authUser.email, req.authTokenHash);
+      await updateGrant(
+        action,
+        email,
+        permissions.filter((k) => keys.includes(k)),
+        req.authUser.email,
+        req.authTokenHash,
+      );
       res.json({ success: true });
     } catch (err) {
       next(err);
     }
   };
-  router.post('/auth/admins', requireAdmin, changeAdmin('create'));
-  router.post('/auth/admins/transfer', requireAdmin, changeAdmin('update'));
-  router.post('/auth/revoke', requireAdmin, changeAdmin('delete'));
+  router.post('/auth/admins', ownerOnly, changeAdmin('create'));
+  router.post('/auth/admins/permissions', ownerOnly, changeAdmin('update'));
+  router.post('/auth/revoke', ownerOnly, changeAdmin('delete'));
   require('./password')(router, {
     User,
     Session,
@@ -293,4 +322,4 @@ function createAuth({
   return { router, requireUser, requireAdmin };
 }
 
-module.exports = { createAuth, roleForEmail, ADMIN_EMAILS };
+module.exports = { createAuth, roleForEmail, OWNER, ADMIN_EMAILS };

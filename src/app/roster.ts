@@ -1,3 +1,5 @@
+import { summarize } from './statistics.mjs';
+export { attendance } from './statistics.mjs';
 import fields from './fields.json';
 export const entries = Object.entries(fields).map(([key, [label, ...options]]) => ({
   key,
@@ -25,65 +27,8 @@ export type Row = ReturnType<typeof emptyRow> & {
 };
 export const time = (d: string) =>
   d ? new Date(d).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : '—';
-export function attendance(d: Row, c: any) {
-  if (!d.checkedIn) return d.absence || 'Chưa đến';
-  return c.late && Date.parse(d.arrived || '') > Date.parse(c.date + 'T' + c.late + ':00+07:00')
-    ? 'Đến muộn'
-    : 'Đã đến';
-}
 export function statistics(rows: Row[], config: any) {
-  const groups: { label: string; items: { name: string; count: number; percent: string }[] }[] = [];
-  function add(label: string, counts: Map<string, number>) {
-    groups.push({
-      label,
-      items: Array.from(counts, ([name, count]) => ({
-        name,
-        count,
-        percent:
-          (rows.length ? (count * 100) / rows.length : 0).toLocaleString('vi-VN', {
-            maximumFractionDigits: 2,
-          }) + '%',
-      })),
-    });
-  }
-  for (const [label, get] of [
-    ['Khai báo', (r: Row) => (r.submittedAt ? 'Đã khai báo' : 'Chưa khai báo')],
-    ['Điểm danh', (r: Row) => attendance(r, config)],
-    ['Chi đoàn', (r: Row) => r.unit],
-    ['Loại đại biểu', (r: Row) => r.kind],
-    ['Thẩm tra', (r: Row) => r.review || 'Theo danh sách'],
-    [
-      'Độ tuổi tại ngày Đại hội',
-      (r: Row) => {
-        const d = r.profile?.['dob'];
-        return d
-          ? String(
-              +config.date.slice(0, 4) -
-                Number(d.slice(0, 4)) -
-                Number(config.date.slice(5) < d.slice(5)),
-            ) + ' tuổi'
-          : '';
-      },
-    ],
-  ] as const) {
-    const counts = new Map<string, number>();
-    for (const row of rows) {
-      const v = get(row) || 'Chưa có dữ liệu';
-      counts.set(v, (counts.get(v) || 0) + 1);
-    }
-    add(label, counts);
-  }
-  for (const { key, label, options } of entries) {
-    const counts = new Map(options.map((v) => [v, 0]));
-    counts.set('Chưa có dữ liệu', 0);
-    for (const r of rows) {
-      const v = r.profile?.[key] ?? (key === 'gender' ? r.gender : undefined);
-      for (const name of Array.isArray(v) ? v : [v || 'Chưa có dữ liệu'])
-        counts.set(name, (counts.get(name) || 0) + 1);
-    }
-    add(label, counts);
-  }
-  return groups;
+  return summarize(rows, config, entries);
 }
 export function validate(rows: any[], existing: Row[], manual = false) {
   const errors: string[] = [];
