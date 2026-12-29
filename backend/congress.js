@@ -1,0 +1,252 @@
+const fields = require('../src/app/fields.json');
+const randomQR = () => require('crypto').randomBytes(32).toString('hex');
+const defaults = {
+  title: 'Đại hội đại biểu Đoàn TNCS Hồ Chí Minh Khoa Hệ thống Thông tin',
+  date: '2027-01-17',
+  place: '',
+  term: '',
+  locked: false,
+  late: '',
+};
+function check(ok, safe, status = 400) {
+  if (!ok) throw Object.assign(new Error(safe), { status, safe });
+}
+function str(v, max = 150) {
+  return typeof v === 'string' && v.trim().length <= max ? v.trim() : '';
+}
+function date(v) {
+  return (
+    /^\d{4}-\d\d-\d\d$/.test(v) &&
+    Number.isFinite(Date.parse(v)) &&
+    new Date(v).toISOString().startsWith(v)
+  );
+}
+function profile(input, complete) {
+  const p = { dob: str(input?.dob, 10) };
+  check(!complete || (date(p.dob) && Date.parse(p.dob) < Date.now()), 'Ngày sinh không hợp lệ.');
+  for (const [key, [label, ...options]] of Object.entries(fields)) {
+    const value = input?.[key];
+    if (key === 'achievements') {
+      check(
+        !complete || (Array.isArray(value) && value.every((v) => options.includes(v))),
+        'Vui lòng xác nhận thành tích.',
+      );
+      if (Array.isArray(value)) p[key] = options.filter((v) => value.includes(v));
+    } else {
+      check(!complete || options.includes(value), 'Vui lòng chọn ' + label.toLowerCase() + '.');
+      if (options.includes(value)) p[key] = value;
+    }
+  }
+  return p;
+}
+function roster(row, i) {
+  const mssv = str(row?.mssv, 32).toUpperCase(),
+    email = str(row?.email, 254).toLowerCase(),
+    id = str(row?.id, 32).toUpperCase();
+  const fullName = str(row?.fullName),
+    unit = str(row?.unit),
+    kind = str(row?.kind) || 'Chính thức';
+  check(
+    /^[A-Z0-9_-]+$/.test(mssv) &&
+      /^[ĐA-Z0-9_-]+$/.test(id) &&
+      fullName &&
+      unit &&
+      /^[^\s@]+@st\.uel\.edu\.vn$/.test(email),
+    'Dữ liệu đại biểu không hợp lệ ở dòng ' + (i + 2),
+  );
+  return { mssv, email, id, fullName, unit, kind, active: true, checkedIn: false };
+}
+module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
+  const model = (name, shape) =>
+    mongoose.model(name, new mongoose.Schema(shape, { versionKey: false }));
+  const Config = model('Congress', { _id: String, value: Object });
+  const Audit = model('Audit', {
+    time: { type: Date, index: true },
+    actor: String,
+    action: String,
+    detail: String,
+  });
+  const Report = model('Report', { time: Date, actor: String, config: Object, rows: [Object] });
+  const active = { active: { $ne: false } };
+  const config = async (session = null) => ({
+    ...defaults,
+    ...(await Config.findById('current').session(session).lean())?.value,
+  });
+  const route = (method, path, guard, handler) =>
+    app[method]('/api/' + path, guard, async (req, res, next) => {
+      try {
+        res.json(await handler(req));
+      } catch (err) {
+        next(err);
+      }
+    });
+  const admin = (path, handler) => route('get', path, requireAdmin, handler);
+  const write = (path, action, handler, guard = requireAdmin) =>
+    route('post', path, guard, async (req) => {
+      return mongoose.connection.transaction(
+        async (session) => {
+          const result = await handler(req.body || {}, session, req.authUser);
+          if (!result.duplicate)
+            await Audit.create(
+              [
+                {
+                  actor: req.authUser.email,
+                  action,
+                  detail: result.detail || '',
+                  time: new Date(),
+                },
+              ],
+              { session },
+            );
+          return result;
+        },
+        { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } },
+      );
+    });
+  route('get', 'state', requireUser, async ({ authUser: user }) => {
+    const isAdmin = user.role === 'admin';
+    const rows = isAdmin ? await Delegate.find(active, '-draft -qr').sort({ id: 1 }).lean() : [];
+    const mine = await Delegate.findOne({ ...active, email: user.email }, '-notes').lean();
+    return { user, config: await config(), rows: isAdmin ? rows : [], mine: mine || null };
+  });
+  admin('audit', () => Audit.find().sort({ time: -1 }).limit(200).lean());
+  admin('reports', () => Report.find({}, '-rows -config').sort({ time: -1 }).lean());
+  admin('reports/:id', async (req) => {
+    check(mongoose.isObjectIdOrHexString(req.params.id), 'Mã không hợp lệ.');
+    const doc = await Report.findById(req.params.id).lean();
+    check(doc, 'Không tìm thấy báo cáo.', 404);
+    return doc;
+  });
+  admin('card/:id', async (req) => {
+    const d = await Delegate.findOne({ ...active, id: req.params.id }, 'qr').lean();
+    check(d?.qr, 'Thẻ chưa được cấp hoặc đã thu hồi.');
+    return d;
+  });
+  write('config', 'Cập nhật cấu hình', async (b, s) => {
+    const value = {
+      title: str(b.title, 300),
+      term: str(b.term),
+      date: str(b.date),
+      place: str(b.place),
+      locked: b.locked === true,
+      late: str(b.late),
+    };
+    check(
+      value.title &&
+        date(value.date) &&
+        (!value.late || /^([01]\d|2[0-3]):[0-5]\d$/.test(value.late)),
+      'Kiểm tra tên, ngày và giờ Đại hội.',
+    );
+    await Config.updateOne({ _id: 'current' }, { value }, { upsert: true, session: s });
+    return { detail: value.title + (value.locked ? ' · Khóa phiếu' : ' · Mở phiếu') };
+  });
+  write('import', 'Nhập danh sách', async (b, s) => {
+    check(
+      Array.isArray(b.rows) && b.rows.length && b.rows.length <= 2000,
+      'Chọn từ 1 đến 2.000 dòng.',
+    );
+    const rows = b.rows.map(roster);
+    for (const k of ['email', 'mssv', 'id'])
+      check(
+        new Set(rows.map((r) => r[k])).size === rows.length,
+        'Trùng mã, MSSV hoặc email trong tệp.',
+      );
+    await Delegate.insertMany(rows, { session: s, ordered: true });
+    return { detail: rows.length + ' đại biểu' };
+  });
+  for (const submit of [true, false])
+    write(
+      submit ? 'survey' : 'draft',
+      submit ? 'Gửi khai báo' : 'Lưu nháp',
+      async (b, s, user) => {
+        check(!(await config(s)).locked, 'BTC đã khóa phiếu khai báo.', 409);
+        const d = await Delegate.findOne({ ...active, email: user.email }).session(s);
+        check(d, 'Không có tên trong danh sách triệu tập.', 403);
+        const p = profile(b, submit);
+        if (submit) {
+          if (!d.submittedAt) d.qr = randomQR();
+          d.profile = p;
+          d.submittedAt = new Date();
+          d.draft = undefined;
+        } else d.draft = p;
+        await d.save({ session: s });
+        return { detail: d.id };
+      },
+      requireUser,
+    );
+  write('checkin', 'Điểm danh', async (b, s) => {
+    const code = str(b.code, 80);
+    const manual = b.manual === true;
+    check(manual ? !!code : /^[a-f0-9]{64}$/.test(code), 'Mã QR không hợp lệ.');
+    const key = code.toUpperCase();
+    const query = manual ? { $or: [{ mssv: key }, { id: key }] } : { qr: code };
+    const matches = await Delegate.find({ ...active, ...query })
+      .limit(2)
+      .session(s);
+    check(matches.length === 1, 'Mã không hợp lệ, bị trùng hoặc đã thu hồi.', 404);
+    const d = matches[0];
+    check(
+      d.submittedAt && d.qr && (!d.review || d.review === 'Theo danh sách'),
+      'Cần xác minh hồ sơ hoặc thẻ tại bàn hỗ trợ.',
+      409,
+    );
+    const duplicate = !!d.checkedIn;
+    if (!duplicate) {
+      d.checkedIn = true;
+      d.arrived = new Date();
+      d.absence = '';
+      await d.save({ session: s });
+    }
+    return { detail: d.id, duplicate, fullName: d.fullName, unit: d.unit, arrived: d.arrived };
+  });
+  write('manage', 'Điều chỉnh đại biểu', async (b, s) => {
+    const d = await Delegate.findOne({ ...active, id: str(b.id) }).session(s);
+    check(d, 'Không tìm thấy đại biểu.', 404);
+    const reason = str(b.reason, 400);
+    switch (b.action) {
+      case 'Hủy điểm danh':
+        check(reason && d.checkedIn, 'Cần lý do và lượt điểm danh hợp lệ.');
+        d.checkedIn = false;
+        d.arrived = undefined;
+        break;
+      case 'Thu hồi QR':
+      case 'Cấp lại QR':
+        check(d.submittedAt, 'Chưa hoàn thành khai báo.');
+        d.qr = b.action === 'Cấp lại QR' ? randomQR() : undefined;
+        break;
+      case 'Rút khỏi danh sách':
+        check(reason && !d.checkedIn, 'Cần lý do và phải hủy điểm danh trước.');
+        d.active = false;
+        d.qr = undefined;
+        break;
+      case 'Lưu thông tin':
+        check(
+          str(b.fullName) &&
+            str(b.unit) &&
+            ['', 'Vắng có phép', 'Vắng không phép'].includes(b.absence) &&
+            ['Theo danh sách', 'Cần xác minh', 'Không đủ tư cách'].includes(b.review),
+          'Kiểm tra họ tên, Chi đoàn và trạng thái.',
+        );
+        check(!d.checkedIn || !b.absence, 'Không thể đánh dấu vắng cho đại biểu đã đến.');
+        d.fullName = str(b.fullName);
+        d.unit = str(b.unit);
+        d.absence = b.absence;
+        d.notes = str(b.notes, 500);
+        d.review = b.review;
+        break;
+      default:
+        check(false, 'Thao tác không hợp lệ.');
+    }
+    await d.save({ session: s });
+    return { detail: [d.id, b.action, reason].filter(Boolean).join(' · ') };
+  });
+  write('reports', 'Chốt số liệu', async (_, s, user) => {
+    const rows = await Delegate.find(active, '-qr -draft -notes').sort({ id: 1 }).session(s).lean();
+    check(rows.length, 'Chưa có đại biểu.');
+    const [report] = await Report.create(
+      [{ rows, config: await config(s), time: new Date(), actor: user.email }],
+      { session: s },
+    );
+    return { detail: rows.length + ' đại biểu', id: report.id };
+  });
+};

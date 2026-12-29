@@ -47,13 +47,17 @@
             "assets": [
               {
                 "glob": "**/*",
-                "input": "public"
+                "input": "public", "ignore":["qrcodes/**"]
               }
             ],
             "styles": ["src/styles.css"],
             "allowedCommonJsDependencies": ["qrcode", "jsqr"]
           },
           "configurations": {
+            "delegate-preview": {
+              "browser": "src/preview.ts",
+              "tsConfig": "tsconfig.preview.json"
+            },
             "production": {
               "budgets": [
                 {
@@ -80,6 +84,9 @@
         "serve": {
           "builder": "@angular/build:dev-server",
           "configurations": {
+            "delegate-preview": {
+              "buildTarget": "delegate-qr:build:development,delegate-preview"
+            },
             "production": {
               "buildTarget": "delegate-qr:build:production"
             },

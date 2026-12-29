@@ -4,7 +4,7 @@
   "description": "Backend for IstiTimes web portal",
   "main": "server.js",
   "scripts": {
-    "test": "node --test auth.test.js",
+    "test": "node --test auth.test.js congress.test.js",
     "start": "node server.js",
     "dev": "nodemon server.js"
   },
@@ -14,6 +14,7 @@
     "cors": "^2.8.5",
     "dotenv": "^16.3.1",
     "express": "^4.18.2",
+    "express-rate-limit": "^8.7.6",
     "google-auth-library": "^11.3.3",
     "mongoose": "^8.0.0"
   }

@@ -3,8 +3,8 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "types": []
+    "types": [],"resolveJsonModule":true
   },
-  "include": ["src/**/*.ts"],
+  "include": ["src/main.ts"],
   "exclude": ["src/**/*.spec.ts"]
 }

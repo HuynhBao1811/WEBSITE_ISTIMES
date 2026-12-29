@@ -1,0 +1,9 @@
+backend/.env
+backend/node_modules
+backend/*.test.js
+src/preview.ts
+tsconfig.preview.json
+public/qrcodes
+dist
+.angular
+node_modules

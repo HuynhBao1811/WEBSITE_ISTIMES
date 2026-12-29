@@ -1,0 +1,56 @@
+{
+  "gender": [
+    "Giới tính",
+    "Nam",
+    "Nữ"
+  ],
+  "ethnicity": [
+    "Dân tộc",
+    "Kinh",
+    "Hoa",
+    "Chăm",
+    "Khác"
+  ],
+  "religion": [
+    "Tôn giáo",
+    "Không",
+    "Phật giáo",
+    "Công giáo",
+    "Tin lành",
+    "Hòa Hảo",
+    "Khác"
+  ],
+  "isPartyMember": [
+    "Đảng viên",
+    "Có",
+    "Không"
+  ],
+  "academicLevel": [
+    "Trình độ học vấn",
+    "Đang học ĐH",
+    "Thạc sĩ",
+    "Tiến sĩ"
+  ],
+  "politicalTheory": [
+    "Lý luận chính trị",
+    "Hoàn thành các bài LLCT",
+    "Sơ cấp",
+    "Trung cấp",
+    "Cao cấp",
+    "Chưa hoàn thành"
+  ],
+  "achievements": [
+    "Thành tích và danh hiệu",
+    "Đoàn viên tiêu biểu",
+    "Cán bộ Đoàn – Hội tiêu biểu",
+    "Thanh niên Kinh tế – Luật làm theo lời Bác",
+    "BTV Thành Đoàn TP.HCM",
+    "Bằng khen Trung ương Đoàn",
+    "Nghiên cứu khoa học cấp trường",
+    "Giải thưởng học thuật",
+    "Văn thể mỹ",
+    "Sinh viên 5 tốt cấp Trường",
+    "Sinh viên 5 tốt cấp ĐHQG",
+    "Sinh viên 5 tốt cấp Thành phố"
+  ]
+}

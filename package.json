@@ -9,7 +9,8 @@
     "start:ssl": "ng serve --host 0.0.0.0 --ssl",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test"
+    "test": "ng test",
+    "test:api": "node --test backend/auth.test.js backend/congress.test.js"
   },
   "private": true,
   "packageManager": "npm@11.19.0",
@@ -20,12 +21,20 @@
     "@angular/forms": "^22.1.0",
     "@angular/platform-browser": "^22.1.0",
     "@angular/router": "^22.1.0",
+    "@fontsource/be-vietnam-pro": "^6.0.1",
     "canvas-confetti": "^1.9.4",
+    "exceljs": "^4.4.0",
     "html5-qrcode": "^2.3.8",
     "jsqr": "^1.4.0",
     "qrcode": "^1.5.4",
     "rxjs": "~7.8.0",
-    "tslib": "^2.3.0"
+    "tslib": "^2.3.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.3.1",
+    "express": "^4.18.2",
+    "express-rate-limit": "^8.7.6",
+    "google-auth-library": "^11.3.3",
+    "mongoose": "^8.0.0"
   },
   "devDependencies": {
     "@angular/build": "^22.1.7",
@@ -33,6 +42,7 @@
     "@angular/compiler-cli": "^22.1.0",
     "@types/canvas-confetti": "^1.9.0",
     "@types/qrcode": "^1.5.6",
+    "mongodb-memory-server-core": "^10.4.3",
     "prettier": "^3.8.1",
     "typescript": "~6.0.2"
   }

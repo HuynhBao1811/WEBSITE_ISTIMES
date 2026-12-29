@@ -1,0 +1,456 @@
+import { Component, inject, ChangeDetectorRef, OnDestroy } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { AuthService } from './services/auth.service';
+import {
+  entries,
+  columns,
+  headers,
+  time,
+  statistics,
+  validate,
+  emptyRow,
+  attendance,
+} from './roster';
+import type { Html5Qrcode } from 'html5-qrcode';
+@Component({
+  selector: 'app-portal',
+  imports: [FormsModule],
+  templateUrl: './app.html',
+  styleUrl: './app.css',
+})
+export class Portal implements OnDestroy {
+  auth = inject(AuthService);
+  cd = inject(ChangeDetectorRef);
+  time = time;
+  attendance = attendance;
+  entries = entries;
+  headers = headers;
+  columns = columns;
+  menu = [
+    'Tổng quan',
+    'Quản lý đại biểu',
+    'Điểm danh',
+    'Thống kê đại biểu',
+    'Báo cáo thẩm tra',
+    'Màn hình trình chiếu',
+    'Cài đặt',
+  ];
+  personal = ['Trang chủ', 'Khai báo', 'Thẻ QR', 'Tài khoản'];
+  user: any;
+  mine: any;
+  config: any = {};
+  settings: any = {};
+  rows: any[] = [];
+  groups: ReturnType<typeof statistics> = [];
+  admin = false;
+  tab = 0;
+  drawer = false;
+  busy = false;
+  offline = false;
+  message = '';
+  failed = false;
+  search = '';
+  filter = '';
+  unit = '';
+  page = 0;
+  units: string[] = [];
+  detail: any;
+  reason = '';
+  qr = '';
+  card: any;
+  form: any = {};
+  step = 0;
+  draftStatus = '';
+  confirmed = false;
+  preview: any[] = [];
+  errors: string[] = [];
+  adding = false;
+  newRow: any = emptyRow();
+  code = '';
+  scanResult: any;
+  scanner?: Html5Qrcode;
+  camera = false;
+  scanning = false;
+  reports: any[] = [];
+  audit: any[] = [];
+  admins: any[] = [];
+  grant = '';
+  password = '';
+  repeat = '';
+  submitted = 0;
+  present = 0;
+  recent: any[] = [];
+  metrics: any[] = [];
+  greeting: any;
+  latest = '';
+  summary: any[] = [];
+  private loading = false;
+  private poll;
+  private debounce?: ReturnType<typeof setTimeout>;
+  private pending = Promise.resolve();
+  private destroyed = false;
+  private version = 0;
+  constructor() {
+    this.refresh(true);
+    this.poll = setInterval(() => {
+      if (!this.busy && !this.loading && !document.hidden) this.refresh();
+    }, 5000);
+  }
+  ngOnDestroy() {
+    this.clearQR();
+    this.destroyed = true;
+    clearInterval(this.poll);
+    clearTimeout(this.debounce);
+    this.stop();
+  }
+  get bannerTitle(): string {
+    return this.config.title.replace(
+      /Hồ Chí Minh\s+Khoa Hệ thống Thông tin/i,
+      'Hồ\u00a0Chí\u00a0Minh\nKhoa Hệ thống thông tin',
+    );
+  }
+
+  get navigation() {
+    return this.admin ? this.menu : this.personal;
+  }
+  get filtered() {
+    const q = this.search.toLocaleLowerCase().trim();
+    return this.rows.filter(
+      (r) =>
+        (!this.unit || r.unit === this.unit) &&
+        [r.fullName, r.id, r.mssv, r.email].some((x) => x?.toLowerCase().includes(q)) &&
+        (!this.filter ||
+          {
+            submitted: !!r.submittedAt,
+            pending: !r.submittedAt,
+            arrived: !!r.checkedIn,
+            missing: !r.checkedIn,
+            review: r.review === 'Cần xác minh',
+          }[this.filter]),
+    );
+  }
+  get visible() {
+    return this.filtered.slice(this.page * 25, this.page * 25 + 25);
+  }
+  notify(message: string, failed = false) {
+    this.message = message;
+    this.failed = failed;
+    this.cd.markForCheck();
+  }
+  async run(fn: () => Promise<void>) {
+    if (this.busy) return;
+    this.busy = true;
+    this.notify('');
+    try {
+      await fn();
+    } catch (e: any) {
+      this.notify(e.message || 'Thao tác không thành công.', true);
+    } finally {
+      this.busy = false;
+      this.cd.markForCheck();
+    }
+  }
+  async refresh(init = false) {
+    this.loading = true;
+    const v = ++this.version;
+    try {
+      const data = await this.auth.request('state');
+      if (v !== this.version || this.destroyed) return;
+      const first = !this.user;
+      if (!first && data.user.role !== this.user.role) {
+        location.reload();
+        return;
+      }
+      Object.assign(this, data);
+      this.offline = false;
+      if (first || init) {
+        this.admin = this.user.role === 'admin';
+        this.settings = { ...this.config };
+        this.form = structuredClone(this.mine?.draft || this.mine?.profile || {});
+      }
+      this.units = [...new Set(this.rows.map((r) => r.unit))].sort();
+      this.submitted = this.rows.filter((r) => r.submittedAt).length;
+      this.recent = this.rows
+        .filter((r) => r.checkedIn)
+        .sort((a, b) => Date.parse(b.arrived) - Date.parse(a.arrived));
+      this.present = this.recent.length;
+      const total = this.rows.length;
+      this.metrics = [
+        ['Triệu tập', total, ''],
+        ['Đã khai báo', this.submitted, 'submitted'],
+        ['Có mặt', this.present, 'arrived'],
+        ['Chưa có mặt', total - this.present, 'missing'],
+      ];
+      this.groups = statistics(this.rows, this.config);
+      const latest = this.recent[0];
+      if (latest?.arrived && latest.arrived !== this.latest) {
+        this.latest = latest?.arrived;
+        this.greeting = latest && Date.now() - Date.parse(latest.arrived) < 9000 ? latest : null;
+        setTimeout(() => {
+          if (this.greeting === latest) this.greeting = null;
+          this.cd.markForCheck();
+        }, 5000);
+      }
+      if (!this.admin && this.tab === 2 && this.mine?.qr !== this.card?.qr) {
+        this.clearQR();
+        if (this.mine?.qr && !this.busy) await this.showQR(this.mine);
+      }
+    } catch (e: any) {
+      if (v === this.version) {
+        this.offline = true;
+        if (!this.user) this.notify(e.message, true);
+      }
+    }
+    if (v === this.version) this.loading = false;
+    this.cd.markForCheck();
+  }
+  go(tab: number, filter = '') {
+    this.drawer = false;
+    this.stop();
+    this.tab = tab;
+    this.search = '';
+    this.unit = '';
+    this.page = 0;
+    this.filter = filter;
+    this.detail = null;
+    this.clearQR();
+    this.notify('');
+    this.scanResult = null;
+    window.scrollTo(0, 0);
+    if (this.admin && tab === 6) {
+      this.settings = { ...this.config };
+      this.run(() => this.loadSettings());
+    }
+    if (this.admin && tab === 4)
+      this.run(async () => {
+        this.reports = await this.auth.request('reports');
+      });
+    if (!this.admin && tab === 2 && this.mine?.qr) this.run(() => this.showQR(this.mine));
+  }
+  toggleRole() {
+    this.admin = !this.admin;
+    this.go(0);
+  }
+  async loadSettings() {
+    this.audit = await this.auth.request('audit');
+    this.admins = (await this.auth.request('auth/admins')).admins;
+  }
+  change() {
+    clearTimeout(this.debounce);
+    this.draftStatus = 'Chưa lưu';
+    this.confirmed = false;
+    this.debounce = setTimeout(() => {
+      const data = structuredClone(this.form);
+      this.pending = this.pending.then(async () => {
+        if (this.destroyed) return;
+        try {
+          await this.auth.request('draft', data);
+          this.draftStatus = 'Đã lưu nháp';
+        } catch {
+          this.draftStatus = 'Chưa lưu được bản nháp';
+        }
+        this.cd.markForCheck();
+      });
+    }, 850);
+  }
+  achievement(value: string) {
+    const set = new Set(this.form.achievements || []);
+    if (set.has(value)) set.delete(value);
+    else set.add(value);
+    this.form.achievements = [...set];
+    this.change();
+  }
+  nextStep(delta = 1) {
+    if (this.step === 3 && delta === 1) this.submit();
+    else {
+      this.step += delta;
+      this.confirmed = false;
+      window.scrollTo(0, 0);
+    }
+  }
+  submit() {
+    this.run(async () => {
+      clearTimeout(this.debounce);
+      await this.pending;
+      await this.auth.request('survey', this.form);
+      await this.refresh();
+      this.step = 0;
+      this.confirmed = false;
+      this.draftStatus = '';
+      window.scrollTo(0, 0);
+      this.tab = 2;
+      if (this.mine?.qr) await this.showQR(this.mine);
+      this.notify('Đã lưu phiếu khai báo.');
+    });
+  }
+  clearQR() {
+    if (this.qr) URL.revokeObjectURL(this.qr);
+    this.qr = '';
+    this.card = null;
+  }
+  showSelected = () => this.showQR(this.detail);
+  async showQR(r: any) {
+    const token = r.qr || (await this.auth.request('card/' + encodeURIComponent(r.id))).qr;
+    const qrModule = await import('qrcode');
+    const QR = qrModule.default || qrModule;
+    const canvas = document.createElement('canvas');
+    canvas.width = 720;
+    canvas.height = 890;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, 720, 890);
+    ctx.fillStyle = '#144e8c';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 27px Arial';
+    ctx.fillText('ĐOÀN KHOA HỆ THỐNG THÔNG TIN', 360, 70);
+    ctx.fillStyle = '#f05a22';
+    ctx.fillRect(290, 103, 140, 6);
+    ctx.fillStyle = '#144e8c';
+    ctx.font = 'bold 42px Arial';
+    ctx.fillText(r.fullName, 360, 185, 670);
+    ctx.font = '30px Arial';
+    ctx.fillText(r.unit + '   ·   ' + r.id, 360, 240, 660);
+    const img = await QR.toCanvas(token, { width: 510, margin: 4, color: { dark: '#144e8c' } });
+    ctx.drawImage(img, 105, 270);
+    ctx.font = '24px Arial';
+    ctx.fillText('Xuất trình mã tại bàn đón tiếp đại biểu', 360, 824);
+    if (this.admin && this.detail?.id !== r.id) return;
+    const image = await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(Error('Không thể tạo thẻ.')))),
+    );
+    if (this.destroyed || (this.admin ? this.detail?.id !== r.id : this.mine?.qr !== token)) return;
+    this.clearQR();
+    this.card = r;
+    this.qr = URL.createObjectURL(image);
+  }
+  open(r: any) {
+    this.detail = { absence: '', review: 'Theo danh sách', ...r };
+    this.reason = '';
+    this.clearQR();
+    this.notify('');
+  }
+  manage(action: string) {
+    this.run(async () => {
+      if (action !== 'Lưu thông tin' && !confirm(action + ' · ' + this.detail.id + '?')) return;
+      const { id, unit, fullName, review, absence, notes } = this.detail;
+      await this.auth.request('manage', {
+        id,
+        unit,
+        fullName,
+        review,
+        absence,
+        notes,
+        reason: this.reason,
+        action,
+      });
+      this.detail = null;
+      this.clearQR();
+      await this.refresh();
+      this.notify('Đã cập nhật ' + id);
+    });
+  }
+  file(input: HTMLInputElement) {
+    const f = input.files?.[0];
+    input.value = '';
+    if (f)
+      this.run(async () => {
+        this.preview = [];
+        this.errors = [];
+        this.adding = false;
+        this.preview = await (await import('./excel')).parse(f);
+        this.errors = validate(this.preview, this.rows);
+      });
+  }
+  importRows() {
+    this.run(async () => {
+      const rows = this.adding ? [this.newRow] : this.preview;
+      this.errors = validate(rows, this.rows);
+      if (this.errors.length) return;
+      await this.auth.request('import', { rows });
+      this.preview = [];
+      this.adding = false;
+      this.newRow = emptyRow();
+      await this.refresh();
+      this.notify('Đã nhập ' + rows.length + ' đại biểu.');
+    });
+  }
+  export(kind: string, id?: string) {
+    this.run(async () => {
+      const report = id ? await this.auth.request('reports/' + id) : undefined;
+      await (
+        await import('./excel')
+      ).download(kind, report?.rows || this.filtered, report?.config || this.config, report);
+    });
+  }
+  freeze() {
+    this.run(async () => {
+      if (!confirm('Chốt bản báo cáo cho toàn bộ danh sách triệu tập tại thời điểm này?')) return;
+      await this.auth.request('reports', {});
+      this.reports = await this.auth.request('reports');
+      this.notify('Đã chốt báo cáo.');
+    });
+  }
+  save(path: string, body: any) {
+    this.run(async () => {
+      if (path === 'auth/password' && this.password !== this.repeat)
+        throw Error('Mật khẩu xác nhận chưa khớp.');
+      if (path === 'auth/revoke' && !confirm('Thu hồi quyền quản trị của ' + body.email + '?'))
+        return;
+      if (path === 'auth/admins' && !confirm('Cấp quyền quản trị cho ' + body.email + '?')) return;
+      await this.auth.request(path, body);
+      this.password = this.repeat = this.grant = '';
+      await this.refresh();
+      if (this.admin) await this.loadSettings();
+      this.notify('Đã lưu thay đổi.');
+    });
+  }
+  async scan(code: string, manual = false) {
+    if (this.scanning || !code) return;
+    this.scanning = true;
+    this.scanResult = null;
+    this.notify('');
+    try {
+      this.scanResult = await this.auth.request('checkin', { code, manual });
+      this.code = '';
+      await this.refresh();
+    } catch (e: any) {
+      this.notify(e.message, true);
+    } finally {
+      this.cd.markForCheck();
+      setTimeout(
+        () => {
+          this.scanning = false;
+          this.cd.markForCheck();
+        },
+        manual ? 300 : 2400,
+      );
+    }
+  }
+  start() {
+    this.run(async () => {
+      this.camera = true;
+      try {
+        const { Html5Qrcode } = await import('html5-qrcode');
+        if (!this.camera) return;
+        this.scanner = new Html5Qrcode('reader');
+        await this.scanner.start(
+          { facingMode: 'environment' },
+          { fps: 10 },
+          (code) => {
+            if (this.camera) this.scan(code);
+          },
+          () => {},
+        );
+        if (!this.camera) this.stop();
+      } catch {
+        this.camera = false;
+        throw Error('Không mở được camera. Kiểm tra quyền camera hoặc nhập MSSV.');
+      }
+    });
+  }
+  async stop() {
+    this.camera = false;
+    const reader = this.scanner;
+    if (reader?.isScanning) await reader.stop().catch(() => {});
+  }
+}
