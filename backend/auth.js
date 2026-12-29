@@ -38,9 +38,7 @@ function createAuth({
     (AdminGrant && (await AdminGrant.findOne({ email: email.trim().toLowerCase() })))
       ? 'admin'
       : 'user';
-  const allowed = async (email, role) =>
-    /^[^\s@]+@st\.uel\.edu\.vn$/.test(email) &&
-    (role === 'admin' || Boolean(await Delegate.exists({ email, active: { $ne: false } })));
+  const allowed = async (email) => /^[^\s@]+@st\.uel\.edu\.vn$/.test(email);
   const configured = () => Boolean(config.clientId && config.clientSecret && config.redirectUri);
   const client =
     googleClient || new OAuth2Client(config.clientId, config.clientSecret, config.redirectUri);
@@ -162,8 +160,7 @@ function createAuth({
       if (!(await allowed(email, role)))
         return complete({
           type: 'ISTIMES_GOOGLE_AUTH',
-          error:
-            'Vui lòng dùng email @st.uel.edu.vn có trong danh sách triệu tập hoặc quản trị. Liên hệ BTC nếu cần hỗ trợ.',
+          error: 'Vui lòng dùng email sinh viên có đuôi @st.uel.edu.vn để đăng nhập.',
         });
       const user = await User.findOneAndUpdate(
         { email },
