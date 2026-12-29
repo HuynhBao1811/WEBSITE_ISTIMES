@@ -26,14 +26,12 @@ test('roster, private survey, password, concurrent scans and frozen reports', as
   async function session(email) {
     const u = await m.model('User').create({ email, fullName: 'Test' });
     const token = crypto.randomBytes(32).toString('hex');
-    await m
-      .model('AuthSession')
-      .create({
-        userId: u._id,
-        tokenHash: crypto.createHash('sha256').update(token).digest('hex'),
-        googleAt: new Date(),
-        expiresAt: new Date(Date.now() + 600000),
-      });
+    await m.model('AuthSession').create({
+      userId: u._id,
+      tokenHash: crypto.createHash('sha256').update(token).digest('hex'),
+      googleAt: new Date(),
+      expiresAt: new Date(Date.now() + 600000),
+    });
     return token;
   }
   const admin = await session(require('./auth').ADMIN_EMAILS[0]),
@@ -51,7 +49,8 @@ test('roster, private survey, password, concurrent scans and frozen reports', as
   }
   assert.equal((await call('index?route=state')).user.role, 'admin');
   await call('state', null, '', 401);
-  await call('state', null, user, 403);
+  assert.equal((await call('state', null, user)).mine, null);
+  await call('survey', {}, user, 403);
   const row = { email, mssv: 'K001', id: 'ĐB-001', unit: 'K01', fullName: 'Test' };
   await call('import', { rows: [row] });
   await call(
@@ -86,6 +85,24 @@ test('roster, private survey, password, concurrent scans and frozen reports', as
   await call('manage', { id: row.id, action: 'Thu hồi QR' });
   await call('checkin', { code: mine.qr }, admin, 404);
   assert.equal((await call('reports/' + report.id)).rows[0].checkedIn, true);
+  const manual = (i) => ({
+    ...row,
+    id: 'FAKE',
+    mssv: 'KNEW' + i,
+    email: 'new' + i + '@st.uel.edu.vn',
+    gender: i % 2 ? 'Nữ' : 'Nam',
+  });
+  await call('delegates', manual(1), user, 403);
+  await call('delegates', { ...manual(1), gender: '' }, admin, 400);
+  const added = await Promise.all([1, 2, 3, 4].map((i) => call('delegates', manual(i))));
+  assert.deepEqual(added.map((d) => d.id).sort(), ['IS_001', 'IS_002', 'IS_003', 'IS_004']);
+  const saved = (await call('state')).rows;
+  assert.equal(saved.find((d) => d.mssv === 'KNEW1').gender, 'Nữ');
+  assert.equal(saved.find((d) => d.mssv === 'KNEW2').gender, 'Nam');
+  await call('delegates', manual(1), admin, 409);
+  await call('import', { rows: [{ ...manual(9), id: 'IS_099' }] });
+  await call('manage', { id: 'IS_099', action: 'Rút khỏi danh sách', reason: 'test' });
+  assert.equal((await call('delegates', manual(10))).id, 'IS_100');
   await call('config', { title: 'Test', date: '2027-01-17', locked: true });
   await call('survey', survey, user, 409);
   await call('auth/admins', { email: 'extra@st.uel.edu.vn' });

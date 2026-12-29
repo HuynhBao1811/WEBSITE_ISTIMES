@@ -83,25 +83,35 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
   const admin = (path, handler) => route('get', path, requireAdmin, handler);
   const write = (path, action, handler, guard = requireAdmin) =>
     route('post', path, guard, async (req) => {
-      return mongoose.connection.transaction(
-        async (session) => {
-          const result = await handler(req.body || {}, session, req.authUser);
-          if (!result.duplicate)
-            await Audit.create(
-              [
-                {
-                  actor: req.authUser.email,
-                  action,
-                  detail: result.detail || '',
-                  time: new Date(),
-                },
-              ],
-              { session },
-            );
-          return result;
-        },
-        { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } },
-      );
+      const commit = () =>
+        mongoose.connection.transaction(
+          async (session) => {
+            const result = await handler(req.body || {}, session, req.authUser);
+            if (!result.duplicate)
+              await Audit.create(
+                [
+                  {
+                    actor: req.authUser.email,
+                    action,
+                    detail: result.detail || '',
+                    time: new Date(),
+                  },
+                ],
+                { session },
+              );
+            return result;
+          },
+          { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } },
+        );
+      // Only retry a collision on an automatically assigned ID, never on email or MSSV.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await commit();
+        } catch (err) {
+          if (path !== 'delegates' || err.code !== 11000 || !err.keyPattern?.id || attempt >= 7)
+            throw err;
+        }
+      }
     });
   route('get', 'state', requireUser, async ({ authUser: user }) => {
     const isAdmin = user.role === 'admin';
@@ -139,6 +149,20 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
     );
     await Config.updateOne({ _id: 'current' }, { value }, { upsert: true, session: s });
     return { detail: value.title + (value.locked ? ' · Khóa phiếu' : ' · Mở phiếu') };
+  });
+  write('delegates', 'Thêm đại biểu', async (b, s) => {
+    check(['Nam', 'Nữ'].includes(b.gender), 'Vui lòng chọn giới tính Nam hoặc Nữ.');
+    // Include withdrawn delegates and IDs previously loaded from Excel.
+    const last = await Delegate.findOne({ id: /^IS_[0-9]+$/ }, 'id')
+      .collation({ locale: 'en', numericOrdering: true })
+      .sort({ id: -1 })
+      .session(s)
+      .lean();
+    const next = BigInt(last?.id.slice(3) || '0') + 1n;
+    const id = 'IS_' + String(next).padStart(3, '0');
+    const row = roster({ ...b, id }, 0);
+    await Delegate.create([{ ...row, gender: b.gender }], { session: s });
+    return { id, detail: id };
   });
   write('import', 'Nhập danh sách', async (b, s) => {
     check(

@@ -47,6 +47,7 @@ const Delegate = mongoose.model(
       unit: String,
       email: { type: String, unique: true, sparse: true },
       kind: String,
+      gender: { type: String, enum: ['Nam', 'Nữ'] },
       active: Boolean,
       profile: Object,
       submittedAt: Date,

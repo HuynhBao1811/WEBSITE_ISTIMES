@@ -167,6 +167,7 @@ export class Portal implements OnDestroy {
         this.admin = this.user.role === 'admin';
         this.settings = { ...this.config };
         this.form = structuredClone(this.mine?.draft || this.mine?.profile || {});
+        if (this.mine?.gender) this.form.gender ??= this.mine.gender;
       }
       this.units = [...new Set(this.rows.map((r) => r.unit))].sort();
       this.submitted = this.rows.filter((r) => r.submittedAt).length;
@@ -364,14 +365,18 @@ export class Portal implements OnDestroy {
   importRows() {
     this.run(async () => {
       const rows = this.adding ? [this.newRow] : this.preview;
-      this.errors = validate(rows, this.rows);
+      this.errors = validate(rows, this.rows, this.adding);
       if (this.errors.length) return;
-      await this.auth.request('import', { rows });
+      const result = this.adding
+        ? await this.auth.request('delegates', this.newRow)
+        : await this.auth.request('import', { rows });
       this.preview = [];
       this.adding = false;
       this.newRow = emptyRow();
       await this.refresh();
-      this.notify('Đã nhập ' + rows.length + ' đại biểu.');
+      this.notify(
+        result.id ? 'Đã thêm đại biểu ' + result.id + '.' : 'Đã nhập ' + rows.length + ' đại biểu.',
+      );
     });
   }
   export(kind: string, id?: string) {

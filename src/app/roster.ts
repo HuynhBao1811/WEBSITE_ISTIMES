@@ -13,6 +13,7 @@ export const emptyRow = () => ({
   unit: '',
   email: '',
   kind: 'Chính thức',
+  gender: '',
 });
 export type Row = ReturnType<typeof emptyRow> & {
   profile?: Record<string, any>;
@@ -76,7 +77,7 @@ export function statistics(rows: Row[], config: any) {
     const counts = new Map(options.map((v) => [v, 0]));
     counts.set('Chưa có dữ liệu', 0);
     for (const r of rows) {
-      const v = r.profile?.[key];
+      const v = r.profile?.[key] ?? (key === 'gender' ? r.gender : undefined);
       for (const name of Array.isArray(v) ? v : [v || 'Chưa có dữ liệu'])
         counts.set(name, (counts.get(name) || 0) + 1);
     }
@@ -84,22 +85,29 @@ export function statistics(rows: Row[], config: any) {
   }
   return groups;
 }
-export function validate(rows: any[], existing: Row[]) {
+export function validate(rows: any[], existing: Row[], manual = false) {
   const errors: string[] = [];
   if (!rows.length || rows.length > 2000) errors.push('Danh sách cần từ 1 đến 2.000 dòng.');
   const sets = (['id', 'mssv', 'email'] as const).map(
     (k) => new Set(existing.map((r) => r[k]?.toLowerCase())),
   );
   rows.forEach((r, i) => {
+    if (manual && !['Nam', 'Nữ'].includes(r.gender))
+      errors.push('Vui lòng chọn giới tính Nam hoặc Nữ.');
     if (
       !r.fullName ||
       !r.unit ||
       !/^[^\s@]+@st\.uel\.edu\.vn$/i.test(r.email) ||
       !/^K?[a-z0-9_-]+$/i.test(r.mssv) ||
-      !/^[đa-z0-9_-]+$/i.test(r.id)
+      (!manual && !/^[đa-z0-9_-]+$/i.test(r.id))
     )
-      errors.push('Dòng ' + (i + 2) + ' · Kiểm tra mã, MSSV, họ tên, Chi đoàn và email UEL.');
+      errors.push(
+        manual
+          ? 'Kiểm tra MSSV, họ tên, Chi đoàn và email UEL.'
+          : 'Dòng ' + (i + 2) + ' · Kiểm tra mã, MSSV, họ tên, Chi đoàn và email UEL.',
+      );
     ['id', 'mssv', 'email'].forEach((k, j) => {
+      if (manual && k === 'id') return;
       const v = r[k].toLowerCase();
       if (sets[j].has(v)) errors.push('Dòng ' + (i + 2) + ' · Trùng ' + r[k]);
       sets[j].add(v);

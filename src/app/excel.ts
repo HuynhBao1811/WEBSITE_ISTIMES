@@ -79,7 +79,7 @@ export async function download(title: string, rows: any[], config: any, report?:
             time(r.arrived),
             r.profile?.dob,
             ...entries.map((e) => {
-              const v = r.profile?.[e.key];
+              const v = r.profile?.[e.key] ?? (e.key === 'gender' ? r.gender : undefined);
               return Array.isArray(v) ? v.join(', ') : v;
             }),
             r.review || 'Theo danh sách',

@@ -146,8 +146,19 @@
                   <h2>Thêm đại biểu</h2>
                   <div class="grid">
                     @for (k of columns; track k; let i = $index) {
-                      <label>{{ headers[i] }}<input [(ngModel)]="newRow[k]" /></label>
+                      @if (k === 'id') {
+                        <label>Mã ĐB<input readonly value="Tự cấp khi lưu · IS_001, IS_002…" /></label>
+                      } @else {
+                        <label>{{ headers[i] }}<input [(ngModel)]="newRow[k]" /></label>
+                      }
                     }
+                    <label>Giới tính
+                      <select required [(ngModel)]="newRow.gender">
+                        <option value="" disabled>Chọn giới tính</option>
+                        <option>Nam</option>
+                        <option>Nữ</option>
+                      </select>
+                    </label>
                   </div>
                 } @else {
                   <h2>Xem trước · {{ preview.length }} dòng</h2>
@@ -586,6 +597,9 @@
           <div class="alert warn">{{ message }}</div>
         }
         <p>{{ detail.email }} · {{ detail.mssv }}</p>
+        @if (!detail.profile && detail.gender) {
+          <p>Giới tính · {{ detail.gender }}</p>
+        }
         <label>Họ và tên<input [(ngModel)]="detail.fullName" /></label>
         <label>Chi đoàn<input [(ngModel)]="detail.unit" /></label>
         <label
