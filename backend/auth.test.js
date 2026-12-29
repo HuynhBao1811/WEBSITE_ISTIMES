@@ -62,16 +62,16 @@ async function fixture(t, email = 'student@st.uel.edu.vn', options = {}) {
   const AdminGrant = {
     findOne: async (query) => grants.get(query.email),
     find: () => ({ sort: () => ({ lean: async () => [...grants.values()] }) }),
-    findOneAndUpdate: async (query, update) => {
-      if (!grants.has(query.email)) grants.set(query.email, update.$setOnInsert);
-      return grants.get(query.email);
-    },
   };
   const auth = createAuth({
     Delegate: { exists: async () => true },
     User,
     Session,
     AdminGrant,
+    updateGrant: async (from, to, actor) => {
+      if (from) grants.delete(from);
+      if (to) grants.set(to, { email: to, grantedBy: actor });
+    },
     googleClient: client,
     config: {
       clientId: 'test-client',

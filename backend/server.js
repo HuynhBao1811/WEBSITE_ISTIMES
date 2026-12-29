@@ -4,8 +4,7 @@ require('dotenv').config({ path: path.resolve(__dirname, '.env') });
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
-const { createAuth } = require('./auth');
-
+const { createAuth, roleForEmail } = require('./auth');
 const frontendOrigins = (
   process.env.FRONTEND_ORIGINS || 'http://localhost:4200,http://127.0.0.1:4200'
 )
@@ -75,6 +74,7 @@ const Attempt = mongoose.model(
 const sessionSchema = new mongoose.Schema(
   {
     googleAt: Date,
+    grantRevision: Number,
     tokenHash: { type: String, required: true, unique: true },
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     expiresAt: { type: Date, required: true, expires: 0 },
@@ -88,6 +88,7 @@ const AdminGrant = mongoose.model(
     {
       email: { type: String, required: true, unique: true, lowercase: true, trim: true },
       grantedBy: { type: String, required: true },
+      active: Boolean,
       createdAt: { type: Date, default: Date.now },
     },
     { collection: 'admin_grants' },
@@ -103,30 +104,52 @@ const {
   AdminGrant,
   Delegate,
   Attempt,
-  updateGrant: (email, actor, grant) =>
+  updateGrant: (from, to, actor, tokenHash) =>
     mongoose.connection.transaction(async (session) => {
-      if (grant)
+      // Revoking this actor deletes the same session, serializing concurrent changes.
+      const touched = await Session.updateOne(
+        { tokenHash, expiresAt: { $gt: new Date() } },
+        { $inc: { grantRevision: 1 } },
+        { session },
+      );
+      if (!touched.matchedCount)
+        throw Object.assign(new Error(), { status: 401, safe: 'Phiên đăng nhập đã hết hạn.' });
+      const isAdmin = async (email) =>
+        roleForEmail(email, await AdminGrant.findOne({ email }).session(session)) === 'admin';
+      if (from && !(await isAdmin(from)))
+        throw Object.assign(new Error(), { status: 409, safe: 'Quyền quản trị đã bị thu hồi.' });
+      if (to && (await isAdmin(to)))
+        throw Object.assign(new Error(), { status: 409, safe: 'Email này đã có quyền quản trị.' });
+      for (const email of [from, to].filter(Boolean)) {
+        const active = email === to;
         await AdminGrant.updateOne(
           { email },
-          { $setOnInsert: { email, grantedBy: actor, createdAt: new Date() } },
+          { $set: { active, grantedBy: actor, createdAt: new Date() } },
           { session, upsert: true },
         );
-      else await AdminGrant.deleteOne({ email }, { session });
-      const user = await User.findOne({ email }).session(session);
-      if (user) await Session.deleteMany({ userId: user._id }, { session });
-      await mongoose
-        .model('Audit')
-        .create(
-          [
-            {
-              time: new Date(),
-              actor,
-              action: grant ? 'Cấp quyền quản trị' : 'Thu hồi quyền quản trị',
-              detail: email,
-            },
-          ],
+        const user = await User.findOneAndUpdate(
+          { email },
+          { $set: { role: active ? 'admin' : 'user' } },
           { session },
         );
+        if (user) await Session.deleteMany({ userId: user._id }, { session });
+      }
+      await mongoose.model('Audit').create(
+        [
+          {
+            time: new Date(),
+            actor,
+            action:
+              from && to
+                ? 'Chuyển quyền quản trị'
+                : to
+                  ? 'Cấp quyền quản trị'
+                  : 'Thu hồi quyền quản trị',
+            detail: [from, to].filter(Boolean).join(' → '),
+          },
+        ],
+        { session },
+      );
     }),
   config: {
     clientId: process.env.GOOGLE_CLIENT_ID,
@@ -151,14 +174,12 @@ app.get('/health', (_, res) =>
     .json({ status: mongoose.connection.readyState === 1 ? 'OK' : 'offline' }),
 );
 app.use((err, req, res, next) => {
-  res
-    .status(err.code === 11000 ? 409 : err.status || 503)
-    .json({
-      message:
-        err.code === 11000
-          ? 'Mã đại biểu, MSSV hoặc email đã tồn tại.'
-          : err.safe || 'Không thể xử lý yêu cầu. Vui lòng kiểm tra kết nối và thử lại.',
-    });
+  res.status(err.code === 11000 ? 409 : err.status || 503).json({
+    message:
+      err.code === 11000
+        ? 'Mã đại biểu, MSSV hoặc email đã tồn tại.'
+        : err.safe || 'Không thể xử lý yêu cầu. Vui lòng kiểm tra kết nối và thử lại.',
+  });
 });
 let connection;
 async function connect() {

@@ -1,4 +1,5 @@
 const fields = require('../src/app/fields.json');
+const { pending, present, nextId } = require('./roster');
 const randomQR = () => require('crypto').randomBytes(32).toString('hex');
 const defaults = {
   title: 'Đại hội đại biểu Đoàn TNCS Hồ Chí Minh Khoa Hệ thống Thông tin',
@@ -59,7 +60,12 @@ function roster(row, i) {
 module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
   const model = (name, shape) =>
     mongoose.model(name, new mongoose.Schema(shape, { versionKey: false }));
-  const Config = model('Congress', { _id: String, value: Object });
+  const Config = model('Congress', {
+    _id: String,
+    value: Object,
+    checkinOpen: Boolean,
+    checkinRevision: Number,
+  });
   const Audit = model('Audit', {
     time: { type: Date, index: true },
     actor: String,
@@ -68,10 +74,10 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
   });
   const Report = model('Report', { time: Date, actor: String, config: Object, rows: [Object] });
   const active = { active: { $ne: false } };
-  const config = async (session = null) => ({
-    ...defaults,
-    ...(await Config.findById('current').session(session).lean())?.value,
-  });
+  const config = async (session = null) => {
+    const doc = await Config.findById('current').session(session).lean();
+    return { ...defaults, ...doc?.value, checkinOpen: doc?.checkinOpen === true };
+  };
   const route = (method, path, guard, handler) =>
     app[method]('/api/' + path, guard, async (req, res, next) => {
       try {
@@ -117,7 +123,12 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
     const isAdmin = user.role === 'admin';
     const rows = isAdmin ? await Delegate.find(active, '-draft -qr').sort({ id: 1 }).lean() : [];
     const mine = await Delegate.findOne({ ...active, email: user.email }, '-notes').lean();
-    return { user, config: await config(), rows: isAdmin ? rows : [], mine: mine || null };
+    return {
+      user,
+      config: await config(),
+      rows: rows.map(present),
+      mine: present(mine) || null,
+    };
   });
   admin('audit', () => Audit.find().sort({ time: -1 }).limit(200).lean());
   admin('reports', () => Report.find({}, '-rows -config').sort({ time: -1 }).lean());
@@ -153,13 +164,7 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
   write('delegates', 'Thêm đại biểu', async (b, s) => {
     check(['Nam', 'Nữ'].includes(b.gender), 'Vui lòng chọn giới tính Nam hoặc Nữ.');
     // Include withdrawn delegates and IDs previously loaded from Excel.
-    const last = await Delegate.findOne({ id: /^IS_[0-9]+$/ }, 'id')
-      .collation({ locale: 'en', numericOrdering: true })
-      .sort({ id: -1 })
-      .session(s)
-      .lean();
-    const next = BigInt(last?.id.slice(3) || '0') + 1n;
-    const id = 'IS_' + String(next).padStart(3, '0');
+    const id = await nextId(Delegate, s);
     const row = roster({ ...b, id }, 0);
     await Delegate.create([{ ...row, gender: b.gender }], { session: s });
     return { id, detail: id };
@@ -187,6 +192,20 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
         const d = await Delegate.findOne({ ...active, email: user.email }).session(s);
         check(d, 'Không có tên trong danh sách triệu tập.', 403);
         const p = profile(b, submit);
+        if (d.mssv === pending(d.id)) {
+          const identity = {
+            fullName: str(b.fullName),
+            unit: str(b.unit),
+            mssv: str(b.mssv, 32).toUpperCase(),
+          };
+          if (submit) {
+            check(
+              identity.fullName && identity.unit && /^[A-Z0-9_-]+$/.test(identity.mssv),
+              'Vui lòng kiểm tra họ tên, MSSV và Chi đoàn.',
+            );
+            Object.assign(d, identity);
+          } else Object.assign(p, identity);
+        }
         if (submit) {
           if (!d.submittedAt) d.qr = randomQR();
           d.profile = p;
@@ -198,7 +217,20 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
       },
       requireUser,
     );
+  write('checkin-gate', 'Cổng điểm danh', async (b, s) => {
+    check(typeof b.open === 'boolean', 'Trạng thái cổng không hợp lệ.');
+    const current = await config(s);
+    if (current.checkinOpen === b.open) return { duplicate: true, open: b.open };
+    await Config.updateOne(
+      { _id: 'current' },
+      { $set: { checkinOpen: b.open } },
+      { upsert: true, session: s },
+    );
+    return { detail: b.open ? 'Mở cổng điểm danh' : 'Đóng cổng điểm danh', open: b.open };
+  });
   write('checkin', 'Điểm danh', async (b, s) => {
+    const closed = 'Cổng điểm danh đang đóng.';
+    check((await config(s)).checkinOpen, closed, 409);
     const code = str(b.code, 80);
     const manual = b.manual === true;
     check(manual ? !!code : /^[a-f0-9]{64}$/.test(code), 'Mã QR không hợp lệ.');
@@ -216,6 +248,13 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
     );
     const duplicate = !!d.checkedIn;
     if (!duplicate) {
+      // A concurrent close must conflict with the scan, even under snapshot isolation.
+      const gate = await Config.updateOne(
+        { _id: 'current', checkinOpen: true },
+        { $inc: { checkinRevision: 1 } },
+        { session: s },
+      );
+      check(gate.matchedCount, closed, 409);
       d.checkedIn = true;
       d.arrived = new Date();
       d.absence = '';
@@ -223,7 +262,7 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
     }
     return { detail: d.id, duplicate, fullName: d.fullName, unit: d.unit, arrived: d.arrived };
   });
-  write('manage', 'Điều chỉnh đại biểu', async (b, s) => {
+  write('manage', 'Điều chỉnh đại biểu', async (b, s, user) => {
     const d = await Delegate.findOne({ ...active, id: str(b.id) }).session(s);
     check(d, 'Không tìm thấy đại biểu.', 404);
     const reason = str(b.reason, 400);
@@ -244,6 +283,12 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
         d.qr = undefined;
         break;
       case 'Lưu thông tin':
+        check(d.mssv !== pending(d.id), 'Chờ đại biểu tự nhập thông tin và gửi khai báo.', 409);
+        check(
+          d.email !== user.email || b.review === (d.review || 'Theo danh sách'),
+          'Bạn không thể tự thay đổi kết quả thẩm tra của mình.',
+          403,
+        );
         check(
           str(b.fullName) &&
             str(b.unit) &&
@@ -268,7 +313,7 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
     const rows = await Delegate.find(active, '-qr -draft -notes').sort({ id: 1 }).session(s).lean();
     check(rows.length, 'Chưa có đại biểu.');
     const [report] = await Report.create(
-      [{ rows, config: await config(s), time: new Date(), actor: user.email }],
+      [{ rows: rows.map(present), config: await config(s), time: new Date(), actor: user.email }],
       { session: s },
     );
     return { detail: rows.length + ' đại biểu', id: report.id };

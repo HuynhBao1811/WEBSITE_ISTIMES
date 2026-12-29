@@ -282,6 +282,44 @@ header .push {
   text-align: right;
   min-width: 0;
 }
+.gate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.gate h2 {
+  margin: 0;
+}
+.line.admin-line {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.admin-line span {
+  flex: 1 1 240px;
+  overflow-wrap: anywhere;
+}
+.switch-mode {
+  flex: none;
+  font-size: 14px;
+}
+@media (max-width: 1100px) {
+  header:has(.switch-mode) {
+    flex-wrap: wrap;
+  }
+  header:has(.switch-mode) .portal-name {
+    flex: 1 1 0;
+  }
+  header:has(.switch-mode) .push {
+    display: none;
+  }
+}
+@media (max-width: 620px) {
+  .switch-mode {
+    width: 100%;
+  }
+}
 .survey-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
@@ -330,7 +368,31 @@ header .push {
   padding: 32px 4% 90px;
 }
 .personal .content {
-  max-width: 840px;
+  max-width: 960px;
+}
+.empty-state {
+  border-left: 4px solid var(--orange);
+  padding: 28px 32px;
+}
+.empty-state .eyebrow {
+  color: var(--orange);
+  margin-bottom: 6px;
+}
+.empty-state h2 {
+  font-size: 21px;
+  margin-bottom: 10px;
+}
+.empty-note {
+  margin-top: 16px;
+  margin-bottom: 8px;
+  color: var(--ink);
+}
+.empty-state .tools {
+  margin-bottom: 0;
+}
+.btn-outline {
+  background: white;
+  color: var(--blue);
 }
 .title {
   margin-bottom: 22px;

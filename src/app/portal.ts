@@ -38,6 +38,7 @@ export class Portal implements OnDestroy {
   personal = ['Trang chủ', 'Khai báo', 'Thẻ QR', 'Tài khoản'];
   user: any;
   mine: any;
+
   config: any = {};
   settings: any = {};
   rows: any[] = [];
@@ -75,6 +76,11 @@ export class Portal implements OnDestroy {
   audit: any[] = [];
   admins: any[] = [];
   grant = '';
+  transferFrom = '';
+  editGrant(email = '') {
+    this.transferFrom = email;
+    this.grant = '';
+  }
   password = '';
   repeat = '';
   submitted = 0;
@@ -161,15 +167,30 @@ export class Portal implements OnDestroy {
         location.reload();
         return;
       }
+      const changedDelegate = this.mine?._id !== data.mine?._id;
       Object.assign(this, data);
+      if (this.admin && this.tab === 2 && !this.config.checkinOpen) {
+        if (this.camera) await this.stop();
+        this.scanResult = null;
+        this.code = '';
+      }
       this.offline = false;
-      if (first || init) {
+      if (first || (this.user.role === 'admin' && !this.mine && !this.admin)) {
         this.admin = this.user.role === 'admin';
+        if (!first) this.go(0);
+      }
+      if (first || init) {
         this.settings = { ...this.config };
+      }
+      if (first || init || changedDelegate) {
+        clearTimeout(this.debounce);
+        this.step = 0;
+        this.confirmed = false;
+        this.draftStatus = '';
         this.form = structuredClone(this.mine?.draft || this.mine?.profile || {});
         if (this.mine?.gender) this.form.gender ??= this.mine.gender;
       }
-      this.units = [...new Set(this.rows.map((r) => r.unit))].sort();
+      this.units = [...new Set(this.rows.map((r) => r.unit).filter(Boolean))].sort();
       this.submitted = this.rows.filter((r) => r.submittedAt).length;
       this.recent = this.rows
         .filter((r) => r.checkedIn)
@@ -206,6 +227,7 @@ export class Portal implements OnDestroy {
     this.cd.markForCheck();
   }
   go(tab: number, filter = '') {
+    this.editGrant();
     this.drawer = false;
     this.stop();
     this.tab = tab;
@@ -229,6 +251,7 @@ export class Portal implements OnDestroy {
     if (!this.admin && tab === 2 && this.mine?.qr) this.run(() => this.showQR(this.mine));
   }
   toggleRole() {
+    if (this.busy || this.user.role !== 'admin' || !this.mine) return;
     this.admin = !this.admin;
     this.go(0);
   }
@@ -402,15 +425,35 @@ export class Portal implements OnDestroy {
       if (path === 'auth/revoke' && !confirm('Thu hồi quyền quản trị của ' + body.email + '?'))
         return;
       if (path === 'auth/admins' && !confirm('Cấp quyền quản trị cho ' + body.email + '?')) return;
+      if (
+        path === 'auth/admins/transfer' &&
+        !confirm('Chuyển quyền quản trị từ ' + body.email + ' sang ' + body.newEmail + '?')
+      )
+        return;
       await this.auth.request(path, body);
+      this.editGrant();
       this.password = this.repeat = this.grant = '';
       await this.refresh();
       if (this.admin) await this.loadSettings();
       this.notify('Đã lưu thay đổi.');
     });
   }
+  setCheckinGate(open: boolean) {
+    const action = open ? 'Mở' : 'Đóng';
+    if (!confirm(action + ' cổng điểm danh trên tất cả thiết bị?')) return;
+    this.run(async () => {
+      const result = await this.auth.request('checkin-gate', { open });
+      this.config.checkinOpen = result.open;
+      if (!result.open) {
+        await this.stop();
+        this.scanResult = null;
+        this.code = '';
+      }
+      await this.refresh();
+    });
+  }
   async scan(code: string, manual = false) {
-    if (this.scanning || !code) return;
+    if (this.scanning || this.busy || !code || !this.config.checkinOpen) return;
     this.scanning = true;
     this.scanResult = null;
     this.notify('');
@@ -420,6 +463,7 @@ export class Portal implements OnDestroy {
       await this.refresh();
     } catch (e: any) {
       this.notify(e.message, true);
+      await this.refresh();
     } finally {
       this.cd.markForCheck();
       setTimeout(
@@ -432,6 +476,7 @@ export class Portal implements OnDestroy {
     }
   }
   start() {
+    if (!this.config.checkinOpen) return;
     this.run(async () => {
       this.camera = true;
       try {
