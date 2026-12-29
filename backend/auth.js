@@ -7,7 +7,7 @@ const ADMIN_EMAILS = [
   'vyvhpk25411e@st.uel.edu.vn',
   'anhnnk25406@st.uel.edu.vn',
   'baohgk24411e@st.uel.edu.vn',
-  'ducnh23411e@st.uel.edu.vn',
+  'ducnh234112e@st.uel.edu.vn',
 ];
 const roleForEmail = (email) =>
   ADMIN_EMAILS.includes(email.trim().toLowerCase()) ? 'admin' : 'user';

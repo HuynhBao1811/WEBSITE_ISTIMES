@@ -146,14 +146,14 @@ async function fixture(t, email = 'student@st.uel.edu.vn', options = {}) {
 }
 
 test('only configured emails are admins', () => {
-  assert.equal(roleForEmail('DUCNH23411E@ST.UEL.EDU.VN '), 'admin');
+  assert.equal(roleForEmail('DUCNH234112E@ST.UEL.EDU.VN '), 'admin');
   assert.equal(roleForEmail('baohgk24411e@st.uel.edu.vn'), 'admin');
   assert.equal(roleForEmail('regular@st.uel.edu.vn'), 'user');
   assert.equal(roleForEmail('student@st.uel.edu.vn'), 'user');
 });
 
 for (const [email, status] of [
-  ['ducnh23411e@st.uel.edu.vn', 200],
+  ['ducnh234112e@st.uel.edu.vn', 200],
   ['baohgk24411e@st.uel.edu.vn', 200],
   ['student@st.uel.edu.vn', 403],
   ['regular@st.uel.edu.vn', 403],
@@ -183,7 +183,7 @@ test('forged profiles, missing sessions, wrong origins and wrong state cookies a
       await f.request('/api/auth/google', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'ducnh23411e@st.uel.edu.vn' }),
+        body: JSON.stringify({ email: 'ducnh234112e@st.uel.edu.vn' }),
       })
     ).status,
     401,
@@ -204,7 +204,7 @@ test('forged profiles, missing sessions, wrong origins and wrong state cookies a
 
 for (const option of ['invalidSignature', 'unverified', 'wrongNonce', 'databaseFailure']) {
   test(`no login session on ${option}`, async (t) => {
-    const f = await fixture(t, 'ducnh23411e@st.uel.edu.vn', { [option]: true });
+    const f = await fixture(t, 'ducnh234112e@st.uel.edu.vn', { [option]: true });
     const result = await f.callback(await f.start());
     assert.equal(result.token, undefined);
     assert.match(result.html, /"error":/);
@@ -213,7 +213,7 @@ for (const option of ['invalidSignature', 'unverified', 'wrongNonce', 'databaseF
 }
 
 test('expired sessions cannot authorize admin requests', async (t) => {
-  const f = await fixture(t, 'ducnh23411e@st.uel.edu.vn');
+  const f = await fixture(t, 'ducnh234112e@st.uel.edu.vn');
   const { token } = await f.callback(await f.start());
   for (const session of f.sessions.values()) session.expiresAt = new Date(0);
   assert.equal(
@@ -224,7 +224,7 @@ test('expired sessions cannot authorize admin requests', async (t) => {
 });
 
 test('admin grants persist through Google login and new admins can grant others', async (t) => {
-  const f = await fixture(t, 'ducnh23411e@st.uel.edu.vn');
+  const f = await fixture(t, 'ducnh234112e@st.uel.edu.vn');
   const initial = await f.callback(await f.start());
   const headers = { Authorization: `Bearer ${initial.token}`, 'Content-Type': 'application/json' };
   const grant = await f.request('/api/auth/admins', {
@@ -233,7 +233,7 @@ test('admin grants persist through Google login and new admins can grant others'
     body: JSON.stringify({ email: ' New.Admin@st.uel.edu.vn ' }),
   });
   assert.equal(grant.status, 200);
-  assert.equal(f.grants.get('new.admin@st.uel.edu.vn').grantedBy, 'ducnh23411e@st.uel.edu.vn');
+  assert.equal(f.grants.get('new.admin@st.uel.edu.vn').grantedBy, 'ducnh234112e@st.uel.edu.vn');
   await f.request('/api/auth/admins', {
     method: 'POST',
     headers,
