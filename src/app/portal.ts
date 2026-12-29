@@ -431,7 +431,12 @@ export class Portal implements OnDestroy {
       this.newRow = emptyRow();
       await this.refresh();
       this.notify(
-        result.id ? 'Đã thêm đại biểu ' + result.id + '.' : 'Đã nhập ' + rows.length + ' đại biểu.',
+        result.id
+          ? 'Đã thêm đại biểu ' + result.id + '.'
+          : 'Đã nhập ' +
+              rows.length +
+              ' đại biểu.' +
+              (result.assigned ? ' Đã tự cấp ' + result.assigned + ' mã.' : ''),
       );
     });
   }

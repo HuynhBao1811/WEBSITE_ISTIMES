@@ -9,13 +9,31 @@ function present(row) {
   return row;
 }
 
+const idCollation = { locale: 'en', strength: 2 };
 async function nextId(Delegate, session) {
-  const last = await Delegate.findOne({ id: /^IS_[0-9]+$/ }, 'id')
+  const last = await Delegate.findOne({ id: /^IS_[0-9]+$/i }, 'id')
     .collation({ locale: 'en', numericOrdering: true })
     .sort({ id: -1 })
     .session(session)
     .lean();
-  return 'IS_' + String(BigInt(last?.id.slice(3) || '0') + 1n).padStart(3, '0');
+  return formatId(BigInt(last?.id.slice(3) || '0') + 1n);
+}
+
+const formatId = (number) => 'IS_' + String(number).padStart(3, '0');
+
+async function assignMissingIds(Delegate, session, rows) {
+  if (rows.every((r) => r.id)) return 0;
+  // Reserve explicit codes from the entire sheet, including later rows.
+  const reserved = new Set(rows.map((r) => r.id.toUpperCase()));
+  let number = BigInt((await nextId(Delegate, session)).slice(3));
+  let count = 0;
+  for (const row of rows) {
+    if (row.id) continue;
+    while (reserved.has(formatId(number))) number++;
+    row.id = formatId(number++);
+    count++;
+  }
+  return count;
 }
 
 // One-time initialization only. Never re-enable an explicitly revoked grant.
@@ -89,4 +107,4 @@ async function enroll(mongoose, emails) {
   });
 }
 
-module.exports = { pending, present, nextId, enroll };
+module.exports = { pending, present, nextId, enroll, assignMissingIds, idCollation };

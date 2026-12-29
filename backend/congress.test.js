@@ -126,6 +126,23 @@ test('roster, private survey, password, concurrent scans and frozen reports', as
   await call('import', { rows: [{ ...manual(9), id: 'IS_099' }] });
   await call('manage', { id: 'IS_099', action: 'Rút khỏi danh sách', reason: 'test' });
   assert.equal((await call('delegates', manual(10))).id, 'IS_100');
+  const batch = ['', 'is_102', '  ', 'ĐB-XYZ', ''].map((id, i) => ({ ...manual(20 + i), id }));
+  assert.equal((await call('import', { rows: batch })).assigned, 3);
+  const imported = (await call('state')).rows;
+  assert.deepEqual(
+    batch.map((r) => imported.find((d) => d.email === r.email).id),
+    ['IS_101', 'is_102', 'IS_103', 'ĐB-XYZ', 'IS_104'],
+  );
+  const blank = (i) => ({ ...manual(i), id: '' });
+  await call('import', { rows: [blank(30), { ...manual(31), id: 'IS_102' }] }, admin, 409);
+  await call('import', { rows: [blank(30), { ...manual(31), id: 'a'.repeat(33) }] }, admin, 400);
+  await call('import', { rows: [blank(30), { ...blank(31), email: row.email }] }, admin, 409);
+  assert.equal((await call('state')).rows.length, imported.length);
+  await Promise.all([30, 32].map((i) => call('import', { rows: [blank(i), blank(i + 1)] })));
+  const concurrent = (await call('state')).rows;
+  const codes = [30, 31, 32, 33].map((i) => concurrent.find((d) => d.email === manual(i).email).id);
+  assert.ok(codes[0] < codes[1] && codes[2] < codes[3]);
+  assert.deepEqual(codes.sort(), ['IS_105', 'IS_106', 'IS_107', 'IS_108']);
   const before = await call('state');
   assert.equal(before.mine, null);
   await call('delegates', { ...manual(11), email: before.user.email });

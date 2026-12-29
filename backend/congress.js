@@ -1,5 +1,5 @@
 const fields = require('../src/app/fields.json');
-const { pending, present, nextId } = require('./roster');
+const { pending, present, nextId, assignMissingIds, idCollation } = require('./roster');
 const randomQR = () => require('crypto').randomBytes(32).toString('hex');
 const defaults = {
   title: 'Đại hội đại biểu Đoàn TNCS Hồ Chí Minh Khoa Hệ thống Thông tin',
@@ -43,13 +43,15 @@ function profile(input, complete) {
 function roster(row, i) {
   const mssv = str(row?.mssv, 32).toUpperCase(),
     email = str(row?.email, 254).toLowerCase(),
-    id = str(row?.id, 32).toUpperCase();
+    id = str(row?.id, 32);
   const fullName = str(row?.fullName),
     unit = str(row?.unit),
     kind = str(row?.kind) || 'Chính thức';
   check(
     /^[A-Z0-9_-]+$/.test(mssv) &&
-      /^[ĐA-Z0-9_-]+$/.test(id) &&
+      (row?.id == null ||
+        (typeof row.id === 'string' && !row.id.trim()) ||
+        /^[ĐA-Z0-9_-]+$/i.test(id)) &&
       fullName &&
       unit &&
       /^[^\s@]+@st\.uel\.edu\.vn$/.test(email),
@@ -140,7 +142,14 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
         try {
           return await commit();
         } catch (err) {
-          if (path !== 'delegates' || err.code !== 11000 || !err.keyPattern?.id || attempt >= 7)
+          const collision =
+            err.keyPattern?.id || /index: (id_1|unique_delegate_code) dup key/.test(err.message);
+          if (
+            !['delegates', 'import'].includes(path) ||
+            err.code !== 11000 ||
+            !collision ||
+            attempt >= 7
+          )
             throw err;
         }
       }
@@ -220,13 +229,23 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
       'Chọn từ 1 đến 2.000 dòng.',
     );
     const rows = b.rows.map(roster);
-    for (const k of ['email', 'mssv', 'id'])
+    const explicit = rows.filter((r) => r.id).map((r) => r.id.toUpperCase());
+    check(new Set(explicit).size === explicit.length, 'Trùng mã đại biểu trong tệp.');
+    for (const k of ['email', 'mssv'])
       check(
         new Set(rows.map((r) => r[k])).size === rows.length,
         'Trùng mã, MSSV hoặc email trong tệp.',
       );
+    if (explicit.length) {
+      const conflict = await Delegate.findOne({ id: { $in: explicit } }, 'id')
+        .collation(idCollation)
+        .session(s)
+        .lean();
+      check(!conflict, 'Mã đại biểu đã tồn tại: ' + conflict?.id, 409);
+    }
+    const assigned = await assignMissingIds(Delegate, s, rows);
     await Delegate.insertMany(rows, { session: s, ordered: true });
-    return { detail: rows.length + ' đại biểu' };
+    return { detail: rows.length + ' đại biểu', assigned };
   });
   for (const submit of [true, false])
     write(
@@ -281,9 +300,9 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
     check(manual ? !!code : /^[a-f0-9]{64}$/.test(code), 'Mã QR không hợp lệ.');
     const key = code.toUpperCase();
     const query = manual ? { $or: [{ mssv: key }, { id: key }] } : { qr: code };
-    const matches = await Delegate.find({ ...active, ...query })
-      .limit(2)
-      .session(s);
+    const lookup = Delegate.find({ ...active, ...query });
+    if (manual) lookup.collation(idCollation);
+    const matches = await lookup.limit(2).session(s);
     check(matches.length === 1, 'Mã không hợp lệ, bị trùng hoặc đã thu hồi.', 404);
     const d = matches[0];
     check(

@@ -59,6 +59,13 @@ const Delegate = mongoose.model(
       draft: Object,
     },
     { collection: 'delegate', timestamps: true },
+  ).index(
+    { id: 1 },
+    {
+      name: 'unique_delegate_code',
+      unique: true,
+      collation: require('./roster').idCollation,
+    },
   ),
 );
 const Attempt = mongoose.model(

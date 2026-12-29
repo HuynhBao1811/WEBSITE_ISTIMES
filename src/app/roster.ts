@@ -44,7 +44,7 @@ export function validate(rows: any[], existing: Row[], manual = false) {
       !r.unit ||
       !/^[^\s@]+@st\.uel\.edu\.vn$/i.test(r.email) ||
       !/^K?[a-z0-9_-]+$/i.test(r.mssv) ||
-      (!manual && !/^[đa-z0-9_-]+$/i.test(r.id))
+      (!manual && r.id && !/^[đa-z0-9_-]{1,32}$/i.test(r.id))
     )
       errors.push(
         manual
@@ -52,7 +52,7 @@ export function validate(rows: any[], existing: Row[], manual = false) {
           : 'Dòng ' + (i + 2) + ' · Kiểm tra mã, MSSV, họ tên, Chi đoàn và email UEL.',
       );
     ['id', 'mssv', 'email'].forEach((k, j) => {
-      if (manual && k === 'id') return;
+      if (k === 'id' && (manual || !r.id)) return;
       const v = r[k].toLowerCase();
       if (sets[j].has(v)) errors.push('Dòng ' + (i + 2) + ' · Trùng ' + r[k]);
       sets[j].add(v);

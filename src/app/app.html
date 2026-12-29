@@ -179,6 +179,9 @@
                   </div>
                 } @else {
                   <h2>Xem trước · {{ preview.length }} dòng</h2>
+                  <p>
+                    Mã ĐB để trống sẽ được cấp theo thứ tự dòng khi lưu. Mã đã nhập được giữ nguyên.
+                  </p>
                   <div class="scroll">
                     <table>
                       <thead>
@@ -192,7 +195,7 @@
                         @for (r of preview; track $index) {
                           <tr>
                             @for (k of columns; track k) {
-                              <td>{{ r[k] }}</td>
+                              <td>{{ k === 'id' && !r[k] ? 'Tự cấp khi lưu' : r[k] }}</td>
                             }
                           </tr>
                         }
