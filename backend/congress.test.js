@@ -84,6 +84,10 @@ test('roster, private survey, password, concurrent scans and frozen reports', as
   for (const [k, v] of Object.entries(require('../src/app/fields.json')))
     survey[k] = k === 'achievements' ? [] : v[1];
   await call('survey', survey, user);
+  const submitted = (await call('state', null, user)).mine;
+  await call('survey', { ...survey, dob: '2000-01-01' }, user, 409);
+  await call('draft', { gender: 'Nam' }, user, 409);
+  assert.deepEqual((await call('state', null, user)).mine, submitted);
   const { mine, rows } = await call('state', null, user);
   assert.equal(rows.length, 0);
   assert.equal(mine.email, email);
@@ -119,7 +123,7 @@ test('roster, private survey, password, concurrent scans and frozen reports', as
     gender: i % 2 ? 'Nữ' : 'Nam',
   });
   await call('delegates', manual(1), user, 403);
-  await call('delegates', { ...manual(1), gender: '' }, admin, 400);
+  await call('delegates', { ...manual(1), gender: 'invalid' }, admin, 400);
   const added = await Promise.all([1, 2, 3, 4].map((i) => call('delegates', manual(i))));
   assert.deepEqual(added.map((d) => d.id).sort(), ['IS_001', 'IS_002', 'IS_003', 'IS_004']);
   const saved = (await call('state')).rows;
@@ -227,6 +231,52 @@ test('roster, private survey, password, concurrent scans and frozen reports', as
   assert.equal(completed.kind, 'Chính thức');
   assert.equal(completed.email, invited.email);
   assert.ok(completed.qr);
+  const partial = { email: 'partial@st.uel.edu.vn', fullName: 'Partial', kind: 'Dự khuyết' };
+  const partialUser = await session(partial.email);
+  const incompleteRows = [partial, { mssv: 'K880' }, { mssv: 'K881' }];
+  await call('import', { rows: [{ fullName: 'Missing both' }] }, admin, 400);
+  assert.ok(
+    (await call('import-preview', { rows: incompleteRows })).results.every((r) => r.incomplete),
+  );
+  await call('import', { rows: incompleteRows });
+  const pendingRow = (await call('state', null, partialUser)).mine;
+  assert.equal(pendingRow.mssv, '');
+  const patch = {
+    id: pendingRow.id,
+    action: 'Lưu thông tin',
+    mssv: 'K882',
+    fullName: 'Partial',
+    unit: 'K88',
+    review: 'Theo danh sách',
+    absence: '',
+    supplement: { gender: 'Nữ' },
+  };
+  await call('manage', patch, partialUser, 403);
+  await call('manage', patch);
+  const filled = (await call('state', null, partialUser)).mine;
+  assert.equal(filled.mssv, 'K882');
+  assert.equal(filled.kind, 'Dự khuyết');
+  assert.equal(filled.profile.gender, 'Nữ');
+  assert.ok(!filled.submittedAt && !filled.qr);
+  const submissions = await Promise.all(
+    [survey, { ...survey, dob: '2002-02-02' }].map((body) =>
+      fetch('http://127.0.0.1:' + server.address().port + '/api/survey', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + partialUser, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    ),
+  );
+  assert.deepEqual(submissions.map((res) => res.status).sort(), [200, 409]);
+  const frozen = (await call('state', null, partialUser)).mine;
+  await call('manage', { ...patch, supplement: { dob: '2001-02-03' } });
+  assert.equal((await call('state', null, partialUser)).mine.profile.dob, frozen.profile.dob);
+  const byStudent = (await call('state')).rows.find((d) => d.mssv === 'K880');
+  await call('manage', { ...patch, id: byStudent.id, email: 'new880@st.uel.edu.vn' });
+  assert.equal(
+    (await call('state')).rows.find((d) => d.id === byStudent.id).email,
+    'new880@st.uel.edu.vn',
+  );
   await call('config', { title: 'Test', date: '2027-01-17', locked: true });
   await call('survey', survey, user, 409);
   const extra = { email: 'extra@st.uel.edu.vn', permissions: ['checkin'] };

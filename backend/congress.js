@@ -40,24 +40,35 @@ function profile(input, complete) {
   }
   return p;
 }
-function roster(row, i, existing = false) {
+function roster(row, i) {
   const mssv = str(row?.mssv, 32).toUpperCase(),
     email = str(row?.email, 254).toLowerCase(),
     id = str(row?.id, 32);
   const fullName = str(row?.fullName),
     unit = str(row?.unit),
-    kind = str(row?.kind) || 'Chính thức';
+    kind = row?.kind == null ? 'Chính thức' : str(row.kind);
   check(
-    (/^[A-Z0-9_-]+$/.test(mssv) ||
-      (existing && (row.mssv == null || (typeof row.mssv === 'string' && !row.mssv.trim())))) &&
-      (row?.id == null ||
-        (typeof row.id === 'string' && !row.id.trim()) ||
-        /^[ĐA-Z0-9_-]+$/i.test(id)) &&
-      (existing || (fullName && unit)) &&
-      /^[^\s@]+@st\.uel\.edu\.vn$/.test(email),
+    (mssv || email) &&
+      [row?.mssv, row?.email, row?.id, row?.fullName, row?.unit, row?.kind].every(
+        (v, j) =>
+          v == null ||
+          (typeof v === 'string' && v.trim().length <= [32, 254, 32, 150, 150, 150][j]),
+      ) &&
+      (!mssv || /^[A-Z0-9_-]+$/.test(mssv)) &&
+      (!id || /^[ĐA-Z0-9_-]+$/i.test(id)) &&
+      (!email || /^[^\s@]+@st\.uel\.edu\.vn$/.test(email)),
     'Dữ liệu đại biểu không hợp lệ ở dòng ' + (i + 2),
   );
-  return { mssv, email, id, fullName, unit, kind, active: true, checkedIn: false };
+  return {
+    mssv,
+    email: email || undefined,
+    id,
+    fullName,
+    unit,
+    kind,
+    active: true,
+    checkedIn: false,
+  };
 }
 module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
   const model = (name, shape) =>
@@ -176,8 +187,8 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
       if (can('roster')) return d;
       const summary = { checkedIn: !!d.checkedIn, submittedAt: !!d.submittedAt };
       if (can('checkin') || can('qr')) {
-        const { id, fullName, unit, mssv, arrived, absence, needsIdentity } = d;
-        return { ...summary, id, fullName, unit, mssv, arrived, absence, needsIdentity };
+        const { id, fullName, unit, mssv, arrived, absence, needsIdentity, kind } = d;
+        return { ...summary, id, fullName, unit, mssv, arrived, absence, needsIdentity, kind };
       }
       if (can('screen') && d.checkedIn)
         return { ...summary, fullName: d.fullName, unit: d.unit, arrived: d.arrived };
@@ -217,11 +228,14 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
     return { detail: value.title + (value.locked ? ' · Khóa phiếu' : ' · Mở phiếu') };
   });
   write('delegates', 'Thêm đại biểu', async (b, s) => {
-    check(['Nam', 'Nữ'].includes(b.gender), 'Vui lòng chọn giới tính Nam hoặc Nữ.');
+    check(!b.gender || ['Nam', 'Nữ'].includes(b.gender), 'Vui lòng chọn giới tính Nam hoặc Nữ.');
     // Include withdrawn delegates and IDs previously loaded from Excel.
     const id = await nextId(Delegate, s);
     const row = roster({ ...b, id }, 0);
-    await Delegate.create([{ ...row, gender: b.gender }], { session: s });
+    await Delegate.create(
+      [{ ...row, mssv: row.mssv || pending(id), gender: b.gender || undefined }],
+      { session: s },
+    );
     return { id, detail: id };
   });
   async function planImport(b, s = null) {
@@ -239,20 +253,25 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
       const error = (message, status = 409) => ({ error: message, status });
       let row;
       try {
-        row = roster(input, i, byEmail.has(str(input?.email, 254).toLowerCase()));
+        row = roster(input, i);
       } catch (err) {
         if (!err.safe) throw err;
-        return error('Kiểm tra mã, MSSV, họ tên, Chi đoàn và email UEL.', 400);
+        return error('Cần MSSV hoặc email UEL. Kiểm tra định dạng mã và email.', 400);
       }
       const { email, mssv } = row;
       const id = row.id.toUpperCase();
-      if (seen.email.has(email) || (mssv && seen.mssv.has(mssv)) || (id && seen.id.has(id)))
+      if (
+        (email && seen.email.has(email)) ||
+        (mssv && seen.mssv.has(mssv)) ||
+        (id && seen.id.has(id))
+      )
         return error('Trùng mã, MSSV hoặc email trong tệp.', 400);
       seen.email.add(email);
       seen.mssv.add(mssv);
       if (id) seen.id.add(id);
-      const match = byEmail.get(email);
       const student = mssv && byStudent.get(mssv);
+      const match =
+        (email && byEmail.get(email)) || (student && (!email || !student.email) ? student : null);
       const code = id && byCode.get(id);
       if (code && code !== match) return error('Mã ĐB đã thuộc hồ sơ khác.');
       if (student && student !== match) return error('MSSV đã gắn với email khác.');
@@ -263,7 +282,7 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
         return { existingId: match.id };
       }
       rows.push(row);
-      return {};
+      return { incomplete: !email || !mssv || !row.fullName || !row.unit || !row.kind };
     });
     return { rows, results, skipped: results.filter((r) => r.existingId).length };
   }
@@ -287,6 +306,7 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
       );
     if (!rows.length) return { duplicate: true, added: 0, skipped, assigned: 0 };
     const assigned = await assignMissingIds(Delegate, s, rows);
+    for (const row of rows) if (!row.mssv) row.mssv = pending(row.id);
     await Delegate.insertMany(rows, { session: s, ordered: true });
     return {
       detail: 'Thêm ' + rows.length + ' đại biểu · Bỏ qua ' + skipped,
@@ -303,12 +323,13 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
         check(!(await config(s)).locked, 'BTC đã khóa phiếu khai báo.', 409);
         const d = await Delegate.findOne({ ...active, email: user.email }).session(s);
         check(d, 'Không có tên trong danh sách triệu tập.', 403);
+        check(!d.submittedAt, 'Phiếu đã gửi. Vui lòng liên hệ Ban Tổ chức nếu cần bổ sung.', 409);
         const p = profile(b, submit);
-        if (d.mssv === pending(d.id)) {
+        if (d.mssv === pending(d.id) || !d.fullName || !d.unit) {
           const identity = {
-            fullName: str(b.fullName),
-            unit: str(b.unit),
-            mssv: str(b.mssv, 32).toUpperCase(),
+            fullName: d.fullName || str(b.fullName),
+            unit: d.unit || str(b.unit),
+            mssv: d.mssv === pending(d.id) ? str(b.mssv, 32).toUpperCase() : d.mssv,
           };
           if (submit) {
             check(
@@ -319,7 +340,7 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
           } else Object.assign(p, identity);
         }
         if (submit) {
-          if (!d.submittedAt) d.qr = randomQR();
+          d.qr = randomQR();
           d.profile = p;
           d.submittedAt = new Date();
           d.draft = undefined;
@@ -395,15 +416,44 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
         d.qr = undefined;
         break;
       case 'Lưu thông tin':
-        check(d.mssv !== pending(d.id), 'Chờ đại biểu tự nhập thông tin và gửi khai báo.', 409);
+        if (b.mssv && d.mssv === pending(d.id)) {
+          const mssv = str(b.mssv, 32).toUpperCase();
+          check(/^[A-Z0-9_-]+$/.test(mssv), 'MSSV không hợp lệ.');
+          d.mssv = mssv;
+        }
+        if (!d.email && b.email) {
+          const email = str(b.email, 254).toLowerCase();
+          check(/^[^\s@]+@st\.uel\.edu\.vn$/.test(email), 'Email UEL không hợp lệ.');
+          d.email = email;
+        }
+        if (b.kind !== undefined) {
+          check(str(b.kind) || (!d.kind && b.kind === ''), 'Vui lòng nhập loại đại biểu.');
+          d.kind = str(b.kind);
+        }
+        if (b.supplement) {
+          const extra = profile(b.supplement, false);
+          const saved = { ...d.profile };
+          for (const [key, value] of Object.entries(extra)) {
+            if (
+              !value ||
+              (saved[key] != null && saved[key] !== '') ||
+              (key === 'gender' && d.gender)
+            )
+              continue;
+            if (key === 'dob')
+              check(date(value) && Date.parse(value) < Date.now(), 'Ngày sinh không hợp lệ.');
+            saved[key] = value;
+          }
+          if (Object.keys(saved).length) d.profile = saved;
+        }
         check(
           d.email !== user.email || b.review === (d.review || 'Theo danh sách'),
           'Bạn không thể tự thay đổi kết quả thẩm tra của mình.',
           403,
         );
         check(
-          str(b.fullName) &&
-            str(b.unit) &&
+          (!d.fullName || str(b.fullName)) &&
+            (!d.unit || str(b.unit)) &&
             ['', 'Vắng có phép', 'Vắng không phép'].includes(b.absence) &&
             ['Theo danh sách', 'Cần xác minh', 'Không đủ tư cách'].includes(b.review),
           'Kiểm tra họ tên, Chi đoàn và trạng thái.',

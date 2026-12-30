@@ -162,6 +162,10 @@
               <section>
                 @if (adding) {
                   <h2>Thêm đại biểu</h2>
+                  <p>
+                    Nhập ít nhất MSSV hoặc email UEL. Bạn có thể bổ sung thông tin còn thiếu sau khi
+                    lưu.
+                  </p>
                   <div class="grid">
                     @for (k of columns; track k; let i = $index) {
                       @if (k === 'id') {
@@ -174,8 +178,8 @@
                     }
                     <label
                       >Giới tính
-                      <select required [(ngModel)]="newRow.gender">
-                        <option value="" disabled>Chọn giới tính</option>
+                      <select [(ngModel)]="newRow.gender">
+                        <option value="">Chưa có thông tin</option>
                         <option>Nam</option>
                         <option>Nữ</option>
                       </select>
@@ -227,7 +231,9 @@
                                 result.error ||
                                   (result.existingId
                                     ? (skipExisting ? 'Bỏ qua · ' : 'Đã có · ') + result.existingId
-                                    : 'Thêm mới')
+                                    : result.incomplete
+                                      ? 'Thêm mới · Cần bổ sung'
+                                      : 'Thêm mới')
                               }}
                             </td>
                             @for (k of columns; track k) {
@@ -359,6 +365,7 @@
                   <option value="arrived">Có mặt</option>
                   <option value="missing">Chưa có mặt</option>
                   @if (can('roster')) {
+                    <option value="incomplete">Cần bổ sung</option>
                     <option value="review">Cần xác minh</option>
                   }
                 </select>
@@ -371,6 +378,7 @@
                       <th>Họ và tên</th>
                       <th>MSSV</th>
                       <th>Chi đoàn</th>
+                      <th>Loại đại biểu</th>
                       <th>Khai báo</th>
                       <th>Điểm danh</th>
                       <th>Thời gian</th>
@@ -382,18 +390,22 @@
                         <td data-label="Mã ĐB">{{ r.id }}</td>
                         <td>
                           <button class="link" (click)="open(r)">
-                            {{ r.fullName || r.email || r.id }}
+                            {{ r.fullName || r.email || r.mssv || r.id }}
+                            @if (can('roster') && (r.needsIdentity || !r.email || !r.kind)) {
+                              <small>Cần bổ sung</small>
+                            }
                           </button>
                         </td>
                         <td data-label="MSSV">{{ r.mssv || 'Chờ khai báo' }}</td>
                         <td data-label="Chi đoàn">{{ r.unit || '—' }}</td>
+                        <td data-label="Loại đại biểu">{{ r.kind || '—' }}</td>
                         <td data-label="Khai báo">{{ r.submittedAt ? 'Hoàn tất' : 'Chưa gửi' }}</td>
                         <td data-label="Điểm danh">{{ attendance(r, config) }}</td>
                         <td data-label="Thời gian">{{ time(r.arrived) }}</td>
                       </tr>
                     } @empty {
                       <tr>
-                        <td colspan="7">Không có đại biểu phù hợp.</td>
+                        <td colspan="8">Không có đại biểu phù hợp.</td>
                       </tr>
                     }
                   </tbody>
@@ -617,7 +629,7 @@
               <p>Xin chào đồng chí</p>
               <h2>{{ mine.fullName || user.fullName }}</h2>
               @if (mine.needsIdentity) {
-                <p>Vui lòng điền họ tên, MSSV và Chi đoàn ở bước đầu tiên của phiếu khai báo.</p>
+                <p>Vui lòng bổ sung thông tin còn thiếu ở bước đầu tiên của phiếu khai báo.</p>
               } @else {
                 <p>{{ mine.mssv }} · {{ mine.unit }}</p>
               }
@@ -637,7 +649,33 @@
           }
           @if (tab === 1) {
             <section>
-              @if (config.locked) {
+              @if (mine.submittedAt) {
+                <h2>Đã hoàn thành khai báo</h2>
+                <p>
+                  Phiếu đã gửi lúc {{ time(mine.submittedAt) }}. Nếu cần bổ sung thông tin, vui lòng
+                  liên hệ Ban Tổ chức.
+                </p>
+                <button (click)="go(2)">Xem thẻ QR</button>
+                <h3>Thông tin đã gửi</h3>
+                @for (k of columns; track k; let i = $index) {
+                  <div class="line">
+                    {{ headers[i] }} <b>{{ mine[k] || '—' }}</b>
+                  </div>
+                }
+                <div class="line">
+                  Ngày sinh <b>{{ mine.profile?.dob || '—' }}</b>
+                </div>
+                @for (f of entries; track f.key) {
+                  <div class="line">
+                    {{ f.label
+                    }}<b>{{
+                      f.key === 'achievements'
+                        ? mine.profile?.achievements?.join(', ') || 'Không có'
+                        : mine.profile?.[f.key] || '—'
+                    }}</b>
+                  </div>
+                }
+              } @else if (config.locked) {
                 <h2>BTC đã khóa khai báo</h2>
                 <p>Vui lòng liên hệ Ban Tổ chức nếu cần điều chỉnh.</p>
               } @else {
@@ -649,7 +687,9 @@
                   @if (step === 0 || step === 3) {
                     <h2>{{ step === 0 ? 'Thông tin triệu tập' : 'Kiểm tra phiếu khai báo' }}</h2>
                     @for (k of columns; track k; let i = $index) {
-                      @if (mine.needsIdentity && ['fullName', 'mssv', 'unit'].includes(k)) {
+                      @if (
+                        mine.needsIdentity && !mine[k] && ['fullName', 'mssv', 'unit'].includes(k)
+                      ) {
                         @if (step === 0) {
                           <label
                             >{{ headers[i] }}
@@ -742,6 +782,10 @@
                         }}</b>
                       </div>
                     }
+                    <p class="alert">
+                      Mỗi đại biểu chỉ gửi phiếu một lần. Sau khi gửi, bạn chỉ có thể xem lại thông
+                      tin.
+                    </p>
                     <label
                       ><input type="checkbox" name="confirm" required [(ngModel)]="confirmed" /> Tôi
                       xác nhận thông tin trên là chính xác.</label
@@ -856,61 +900,106 @@
         @if (message) {
           <div class="alert warn">{{ message }}</div>
         }
-        <p>{{ detail.fullName }} · {{ detail.email || detail.mssv }}</p>
-        @if (detail.needsIdentity) {
-          <p>Đang chờ đại biểu tự khai báo thông tin.</p>
-        } @else {
-          @if (can('roster')) {
-            <p>{{ detail.mssv }} · {{ detail.kind }}</p>
-            @if (!detail.profile && detail.gender) {
-              <p>Giới tính · {{ detail.gender }}</p>
-            }
-            <label>Họ và tên<input [(ngModel)]="detail.fullName" /></label>
-            <label>Chi đoàn<input [(ngModel)]="detail.unit" /></label>
+        <p>{{ detail.fullName || detail.mssv || detail.email }}</p>
+        @if (can('roster')) {
+          <label
+            >MSSV<input [readonly]="!detail.missingMssv" maxlength="32" [(ngModel)]="detail.mssv"
+          /></label>
+          <label
+            >Email UEL<input
+              type="email"
+              [readonly]="!detail.missingEmail"
+              [(ngModel)]="detail.email"
+          /></label>
+          <label>Loại đại biểu<input maxlength="150" [(ngModel)]="detail.kind" /></label>
+          <label>Họ và tên<input [(ngModel)]="detail.fullName" /></label>
+          <label>Chi đoàn<input [(ngModel)]="detail.unit" /></label>
+          <label
+            >Thẩm tra<select [(ngModel)]="detail.review" [disabled]="detail.email === user.email">
+              <option>Theo danh sách</option>
+              <option>Cần xác minh</option>
+              <option>Không đủ tư cách</option>
+            </select></label
+          >
+          @if (detail.email === user.email) {
+            <p>Vui lòng nhờ quản trị viên khác thẩm tra hồ sơ của bạn.</p>
+          }
+          @if (!detail.checkedIn) {
             <label
-              >Thẩm tra<select [(ngModel)]="detail.review" [disabled]="detail.email === user.email">
-                <option>Theo danh sách</option>
-                <option>Cần xác minh</option>
-                <option>Không đủ tư cách</option>
+              >Vắng mặt<select [(ngModel)]="detail.absence">
+                <option value="">Chưa đến</option>
+                <option>Vắng có phép</option>
+                <option>Vắng không phép</option>
               </select></label
             >
-            @if (detail.email === user.email) {
-              <p>Vui lòng nhờ quản trị viên khác thẩm tra hồ sơ của bạn.</p>
+          }
+          <label>Ghi chú<input maxlength="500" [(ngModel)]="detail.notes" /></label>
+          <details class="supplement">
+            <summary>
+              {{
+                detail.submittedAt
+                  ? 'Phiếu đã gửi · ' + time(detail.submittedAt)
+                  : 'Bổ sung thông tin khai báo'
+              }}
+            </summary>
+            <p>
+              Chỉ điền các mục còn thiếu. Lưu hồ sơ không thay cho thao tác gửi phiếu của đại biểu.
+            </p>
+            @if (detail.profile?.dob) {
+              <div class="line">
+                Ngày sinh <b>{{ detail.profile.dob }}</b>
+              </div>
+            } @else {
+              <label>Ngày sinh<input type="date" [(ngModel)]="detail.supplement.dob" /></label>
             }
-            @if (!detail.checkedIn) {
-              <label
-                >Vắng mặt<select [(ngModel)]="detail.absence">
-                  <option value="">Chưa đến</option>
-                  <option>Vắng có phép</option>
-                  <option>Vắng không phép</option>
-                </select></label
-              >
-            }
-            <label>Ghi chú<input maxlength="500" [(ngModel)]="detail.notes" /></label
-            ><button (click)="manage('Lưu thông tin')">Lưu thông tin</button>
-            @if (detail.profile) {
-              <h3>Khai báo · {{ time(detail.submittedAt) }}</h3>
-              <p>Ngày sinh · {{ detail.profile.dob }}</p>
-              @for (f of entries; track f.key) {
+            @for (f of entries; track f.key) {
+              @let current = detail.profile?.[f.key] || (f.key === 'gender' ? detail.gender : null);
+              @if (current) {
                 <div class="line">
-                  {{ f.label }} <b>{{ detail.profile[f.key] || '—' }}</b>
+                  {{ f.label
+                  }}<b>{{
+                    f.key === 'achievements' ? current.join(', ') || 'Không có' : current
+                  }}</b>
                 </div>
+              } @else if (f.key === 'achievements') {
+                <h3>{{ f.label }}</h3>
+                @for (option of f.options; track option) {
+                  <label
+                    ><input type="checkbox" (change)="toggleSupplement(option)" />{{
+                      option
+                    }}</label
+                  >
+                }
+              } @else {
+                <label
+                  >{{ f.label
+                  }}<select
+                    [ngModel]="detail.supplement[f.key] || ''"
+                    (ngModelChange)="detail.supplement[f.key] = $event"
+                  >
+                    <option value="">Chưa có thông tin</option>
+                    @for (option of f.options; track option) {
+                      <option>{{ option }}</option>
+                    }
+                  </select></label
+                >
               }
             }
-          }
-          @if (can('qr') && detail.submittedAt) {
-            <div class="tools">
-              <button (click)="run(showSelected)">Xem QR</button
-              ><button class="plain" (click)="manage('Cấp lại QR')">Cấp lại QR</button
-              ><button class="plain" (click)="manage('Thu hồi QR')">Thu hồi QR</button>
+          </details>
+          <button [disabled]="busy" (click)="manage('Lưu thông tin')">Lưu thông tin</button>
+        }
+        @if (can('qr') && detail.submittedAt) {
+          <div class="tools">
+            <button (click)="run(showSelected)">Xem QR</button
+            ><button class="plain" (click)="manage('Cấp lại QR')">Cấp lại QR</button
+            ><button class="plain" (click)="manage('Thu hồi QR')">Thu hồi QR</button>
+          </div>
+          @if (qr) {
+            <div class="card">
+              <img [src]="qr" alt="Thẻ QR" /><a [href]="qr" [download]="card.id + '.png'"
+                >Tải thẻ</a
+              >
             </div>
-            @if (qr) {
-              <div class="card">
-                <img [src]="qr" alt="Thẻ QR" /><a [href]="qr" [download]="card.id + '.png'"
-                  >Tải thẻ</a
-                >
-              </div>
-            }
           }
         }
         @if ((detail.checkedIn && can('checkin')) || (!detail.checkedIn && can('roster'))) {

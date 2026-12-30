@@ -2,10 +2,8 @@
 // ':' cannot occur in a student number accepted by the roster validator.
 const pending = (id) => 'PENDING:' + id;
 function present(row) {
-  if (row && row.mssv === pending(row.id)) {
-    row.mssv = '';
-    row.needsIdentity = true;
-  }
+  if (row?.mssv && row.mssv === pending(row.id)) row.mssv = '';
+  if (row && (!row.mssv || !row.fullName || !row.unit)) row.needsIdentity = true;
   return row;
 }
 

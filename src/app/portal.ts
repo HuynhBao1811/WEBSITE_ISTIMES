@@ -70,7 +70,7 @@ export class Portal implements OnDestroy {
   importPlan: {
     added: number;
     skipped: number;
-    results: { existingId?: string; error?: string }[];
+    results: { existingId?: string; error?: string; incomplete?: boolean }[];
   } = { added: 0, skipped: 0, results: [] };
   errors: string[] = [];
   adding = false;
@@ -164,6 +164,7 @@ export class Portal implements OnDestroy {
             pending: !r.submittedAt,
             arrived: !!r.checkedIn,
             missing: !r.checkedIn,
+            incomplete: r.needsIdentity || !r.email || !r.kind,
             review: r.review === 'Cần xác minh',
           }[this.filter]),
     );
@@ -205,7 +206,8 @@ export class Portal implements OnDestroy {
         location.reload();
         return;
       }
-      const changedDelegate = this.mine?._id !== data.mine?._id;
+      const changedDelegate =
+        this.mine?._id !== data.mine?._id || this.mine?.submittedAt !== data.mine?.submittedAt;
       Object.assign(this, data);
       if (this.admin && this.tab === 2 && !this.config.checkinOpen) {
         if (this.camera) await this.stop();
@@ -225,7 +227,7 @@ export class Portal implements OnDestroy {
         this.step = 0;
         this.confirmed = false;
         this.draftStatus = '';
-        this.form = structuredClone(this.mine?.draft || this.mine?.profile || {});
+        this.form = structuredClone({ ...this.mine?.profile, ...this.mine?.draft });
         if (this.mine?.gender) this.form.gender ??= this.mine.gender;
       }
       this.units = [...new Set(this.rows.map((r) => r.unit).filter(Boolean))].sort();
@@ -299,6 +301,7 @@ export class Portal implements OnDestroy {
     this.admins = this.user.owner ? (await this.auth.request('auth/admins')).admins : [];
   }
   change() {
+    if (this.mine?.submittedAt) return;
     clearTimeout(this.debounce);
     this.draftStatus = 'Chưa lưu';
     this.confirmed = false;
@@ -332,10 +335,16 @@ export class Portal implements OnDestroy {
     }
   }
   submit() {
+    if (this.mine?.submittedAt) return;
     this.run(async () => {
       clearTimeout(this.debounce);
       await this.pending;
-      await this.auth.request('survey', this.form);
+      try {
+        await this.auth.request('survey', this.form);
+      } catch (error) {
+        await this.refresh();
+        throw error;
+      }
       await this.refresh();
       this.step = 0;
       this.confirmed = false;
@@ -387,10 +396,23 @@ export class Portal implements OnDestroy {
     this.qr = URL.createObjectURL(image);
   }
   open(r: any) {
-    this.detail = { absence: '', review: 'Theo danh sách', ...r };
+    this.detail = {
+      absence: '',
+      review: 'Theo danh sách',
+      ...r,
+      supplement: {},
+      missingEmail: !r.email,
+      missingMssv: !r.mssv,
+    };
     this.reason = '';
     this.clearQR();
     this.notify('');
+  }
+  toggleSupplement(value: string) {
+    const selected = new Set(this.detail.supplement.achievements || []);
+    if (selected.has(value)) selected.delete(value);
+    else selected.add(value);
+    this.detail.supplement.achievements = selected.size ? [...selected] : undefined;
   }
   manage(action: string) {
     this.run(async () => {
@@ -398,6 +420,10 @@ export class Portal implements OnDestroy {
       const { id, unit, fullName, review, absence, notes } = this.detail;
       await this.auth.request('manage', {
         id,
+        mssv: this.detail.mssv,
+        email: this.detail.email,
+        kind: this.detail.kind,
+        supplement: this.detail.supplement,
         unit,
         fullName,
         review,

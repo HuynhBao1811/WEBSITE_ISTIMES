@@ -592,6 +592,34 @@ tbody tr:hover {
   z-index: 4;
   background: rgb(37 45 56 / 40%);
 }
+.supplement {
+  margin: 18px 0;
+  padding: 12px;
+  border: 1px solid var(--blue);
+  border-radius: 8px;
+}
+.supplement summary {
+  color: var(--blue);
+  cursor: pointer;
+  font-weight: 600;
+}
+.panel input[readonly] {
+  background: var(--fog);
+}
+.roster .link small {
+  display: block;
+  font-weight: 400;
+}
+@media (min-width: 621px) {
+  .roster :is(th, td) {
+    padding-inline: 8px;
+  }
+  .roster :is(td:nth-child(2), td:nth-child(5)) {
+    white-space: normal;
+    min-width: 105px;
+    overflow-wrap: anywhere;
+  }
+}
 .panel {
   position: fixed;
   inset: 0 0 0 auto;

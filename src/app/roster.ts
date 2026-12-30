@@ -37,22 +37,21 @@ export function validate(rows: any[], existing: Row[], manual = false) {
     (k) => new Set(existing.map((r) => r[k]?.toLowerCase())),
   );
   rows.forEach((r, i) => {
-    if (manual && !['Nam', 'Nữ'].includes(r.gender))
+    if (manual && r.gender && !['Nam', 'Nữ'].includes(r.gender))
       errors.push('Vui lòng chọn giới tính Nam hoặc Nữ.');
     if (
-      !r.fullName ||
-      !r.unit ||
-      !/^[^\s@]+@st\.uel\.edu\.vn$/i.test(r.email) ||
-      !/^K?[a-z0-9_-]+$/i.test(r.mssv) ||
+      (!r.email && !r.mssv) ||
+      (r.email && !/^[^\s@]+@st\.uel\.edu\.vn$/i.test(r.email)) ||
+      (r.mssv && !/^[a-z0-9_-]{1,32}$/i.test(r.mssv)) ||
       (!manual && r.id && !/^[đa-z0-9_-]{1,32}$/i.test(r.id))
     )
       errors.push(
         manual
-          ? 'Kiểm tra MSSV, họ tên, Chi đoàn và email UEL.'
+          ? 'Cần ít nhất MSSV hoặc email UEL hợp lệ.'
           : 'Dòng ' + (i + 2) + ' · Kiểm tra mã, MSSV, họ tên, Chi đoàn và email UEL.',
       );
     ['id', 'mssv', 'email'].forEach((k, j) => {
-      if (k === 'id' && (manual || !r.id)) return;
+      if (!r[k] || (k === 'id' && manual)) return;
       const v = r[k].toLowerCase();
       if (sets[j].has(v)) errors.push('Dòng ' + (i + 2) + ' · Trùng ' + r[k]);
       sets[j].add(v);
