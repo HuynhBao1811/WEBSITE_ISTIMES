@@ -55,6 +55,11 @@ export class Portal implements OnDestroy {
   search = '';
   filter = '';
   unit = '';
+  kind: string | null = '';
+  kinds: string[] = [];
+  profileFilters: Record<string, string | null> = {};
+  extraFilters = entries.filter((field) => field.key !== 'gender');
+  showExtraFilters = false;
   page = 0;
   units: string[] = [];
   detail: any;
@@ -158,11 +163,36 @@ export class Portal implements OnDestroy {
   get navigation() {
     return this.admin ? this.menu : this.personal;
   }
+  resetFilters(status = '') {
+    this.search = '';
+    this.unit = '';
+    this.kind = '';
+    this.filter = status;
+    this.profileFilters = {};
+    this.showExtraFilters = false;
+    this.page = 0;
+  }
+  get extraFilterCount() {
+    return Object.entries(this.profileFilters).filter(
+      ([key, value]) => key !== 'gender' && value !== '',
+    ).length;
+  }
   get filtered() {
     const q = this.search.toLocaleLowerCase().trim();
+    const profile = this.can('roster')
+      ? Object.entries(this.profileFilters).filter(([, value]) => value !== '')
+      : [];
     return this.rows.filter(
       (r) =>
         (!this.unit || r.unit === this.unit) &&
+        (this.kind === '' || (r.kind || null) === this.kind) &&
+        profile.every(([key, selected]) => {
+          const value = r.profile?.[key] ?? (key === 'gender' ? r.gender : undefined);
+          if (selected === null) return value == null || value === '';
+          if (Array.isArray(value))
+            return selected === '__none' ? !value.length : value.includes(selected);
+          return value === selected;
+        }) &&
         [r.fullName, r.id, r.mssv, r.email].some((x) => x?.toLowerCase().includes(q)) &&
         (!this.filter ||
           {
@@ -237,6 +267,11 @@ export class Portal implements OnDestroy {
         if (this.mine?.gender) this.form.gender ??= this.mine.gender;
       }
       this.units = [...new Set(this.rows.map((r) => r.unit).filter(Boolean))].sort();
+      this.kinds = [...new Set(this.rows.map((r) => r.kind).filter(Boolean))].sort((a, b) =>
+        a.localeCompare(b, 'vi'),
+      );
+      if (this.kind && !this.kinds.includes(this.kind)) this.kind = '';
+      if (this.page && this.page * 25 >= this.filtered.length) this.page = 0;
       this.submitted = this.rows.filter((r) => r.submittedAt).length;
       this.recent = this.rows
         .filter((r) => r.checkedIn)
@@ -279,10 +314,7 @@ export class Portal implements OnDestroy {
     this.drawer = false;
     this.stop();
     this.tab = tab;
-    this.search = '';
-    this.unit = '';
-    this.page = 0;
-    this.filter = filter;
+    this.resetFilters(filter);
     this.detail = null;
     this.clearQR();
     this.notify('');

@@ -589,6 +589,37 @@ progress::-webkit-progress-value {
 .tools input {
   flex: 1 1 210px;
 }
+.tools.roster-search {
+  margin: 0 0 12px;
+}
+.roster-search button {
+  min-height: 46px;
+}
+.roster-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 12px;
+}
+.extra-filters {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  padding: 14px;
+  background: var(--fog);
+  border-radius: 8px;
+  margin-top: 12px;
+}
+.extra-filters label {
+  margin: 0;
+  min-width: 0;
+}
+.filter-count {
+  margin: 14px 0;
+  color: var(--blue);
+}
+@media (max-width: 620px) {
+  .roster-search button {
+    flex: 1;
+  }
+}
 .scroll {
   overflow: auto;
   max-height: 62vh;

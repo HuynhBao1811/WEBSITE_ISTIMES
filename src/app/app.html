@@ -385,22 +385,58 @@
           }
           @if (tab === 1 || (tab === 2 && can('checkin'))) {
             <section>
-              <div class="tools">
+              <div class="tools roster-search">
                 <input
                   type="search"
+                  aria-label="Tìm đại biểu"
                   [(ngModel)]="search"
                   (ngModelChange)="page = 0"
                   [placeholder]="
                     can('roster') ? 'Tìm họ tên, mã, MSSV, email' : 'Tìm họ tên, mã, MSSV'
                   "
                 />
-                <select [(ngModel)]="unit" (ngModelChange)="page = 0">
+                @if (can('roster')) {
+                  <button
+                    type="button"
+                    class="plain"
+                    [attr.aria-expanded]="showExtraFilters"
+                    (click)="showExtraFilters = !showExtraFilters"
+                  >
+                    {{ showExtraFilters ? 'Thu gọn' : 'Lọc thêm'
+                    }}{{ extraFilterCount ? ' (' + extraFilterCount + ')' : '' }}
+                  </button>
+                }
+                <button type="button" class="plain" (click)="resetFilters()">Xóa bộ lọc</button>
+              </div>
+              <div class="roster-filters">
+                <select aria-label="Chi đoàn" [(ngModel)]="unit" (ngModelChange)="page = 0">
                   <option value="">Tất cả Chi đoàn</option>
                   @for (u of units; track u) {
                     <option>{{ u }}</option>
                   }
                 </select>
-                <select [(ngModel)]="filter" (ngModelChange)="page = 0">
+                <select aria-label="Loại đại biểu" [(ngModel)]="kind" (ngModelChange)="page = 0">
+                  <option value="">Tất cả loại đại biểu</option>
+                  @for (type of kinds; track type) {
+                    <option [ngValue]="type">{{ type }}</option>
+                  }
+                  <option [ngValue]="null">Chưa có loại đại biểu</option>
+                </select>
+                @if (can('roster')) {
+                  <select
+                    aria-label="Giới tính"
+                    [ngModel]="
+                      profileFilters['gender'] === undefined ? '' : profileFilters['gender']
+                    "
+                    (ngModelChange)="profileFilters['gender'] = $event; page = 0"
+                  >
+                    <option value="">Tất cả giới tính</option>
+                    <option>Nam</option>
+                    <option>Nữ</option>
+                    <option [ngValue]="null">Chưa có giới tính</option>
+                  </select>
+                }
+                <select aria-label="Trạng thái" [(ngModel)]="filter" (ngModelChange)="page = 0">
                   <option value="">Tất cả trạng thái</option>
                   <option value="submitted">Đã khai báo</option>
                   <option value="pending">Chưa khai báo</option>
@@ -412,6 +448,31 @@
                   }
                 </select>
               </div>
+              @if (can('roster') && showExtraFilters) {
+                <div class="roster-filters extra-filters">
+                  @for (f of extraFilters; track f.key) {
+                    <label
+                      >{{ f.label }}
+                      <select
+                        [ngModel]="profileFilters[f.key] === undefined ? '' : profileFilters[f.key]"
+                        (ngModelChange)="profileFilters[f.key] = $event; page = 0"
+                      >
+                        <option value="">Tất cả</option>
+                        @for (option of f.options; track option) {
+                          <option [ngValue]="option">{{ option }}</option>
+                        }
+                        @if (f.key === 'achievements') {
+                          <option value="__none">Không có thành tích</option>
+                        }
+                        <option [ngValue]="null">Chưa có dữ liệu</option>
+                      </select>
+                    </label>
+                  }
+                </div>
+              }
+              <p class="filter-count" role="status">
+                Hiển thị <b>{{ filtered.length }} / {{ rows.length }}</b> đại biểu
+              </p>
               <div class="scroll roster">
                 <table>
                   <thead>
