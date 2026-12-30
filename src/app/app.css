@@ -282,6 +282,46 @@ header .push {
   text-align: right;
   min-width: 0;
 }
+.scan-popup {
+  position: fixed;
+  z-index: 10;
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(460px, calc(100vw - 24px));
+  box-sizing: border-box;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 2px solid var(--blue);
+  border-radius: 12px;
+  box-shadow: 0 8px 28px rgb(37 45 56 / 24%);
+  background: var(--blue);
+  color: var(--paper);
+  overflow-wrap: anywhere;
+}
+.scan-popup strong {
+  display: block;
+  font-size: clamp(18px, 4vw, 22px);
+  line-height: 1.35;
+}
+.scan-popup.notice {
+  background: var(--paper);
+  color: var(--ink);
+  border-color: var(--orange);
+  border-left-width: 7px;
+}
+.scan-name {
+  margin-top: 6px;
+  font-size: 17px;
+  font-weight: 600;
+}
+.scan-popup button {
+  flex-shrink: 0;
+  padding-inline: 12px;
+}
 .gate {
   display: flex;
   flex-wrap: wrap;

@@ -296,6 +296,43 @@
               }
             </section>
             @if (can('checkin')) {
+              <div role="status" aria-live="polite" aria-atomic="true">
+                @if (scanPopup) {
+                  <div
+                    class="scan-popup"
+                    [class.notice]="scanPopup === 'duplicate' || scanPopup === 'error'"
+                  >
+                    <div>
+                      <strong>
+                        @switch (scanPopup) {
+                          @case ('pending') {
+                            Đang xác nhận điểm danh…
+                          }
+                          @case ('success') {
+                            Điểm danh thành công
+                          }
+                          @case ('duplicate') {
+                            Đã điểm danh trước đó
+                          }
+                          @case ('error') {
+                            Chưa xác nhận điểm danh
+                          }
+                        }
+                      </strong>
+                      @if (scanResult) {
+                        <div class="scan-name">{{ scanResult.fullName }}</div>
+                        <div>{{ scanResult.detail }} · {{ scanResult.unit }}</div>
+                        <div>{{ time(scanResult.arrived) }}</div>
+                      } @else if (scanError) {
+                        <div>{{ scanError }}</div>
+                      }
+                    </div>
+                    @if (scanPopup !== 'pending') {
+                      <button type="button" class="plain" (click)="dismissScan()">Đóng</button>
+                    }
+                  </div>
+                }
+              </div>
               <div class="grid">
                 <section>
                   <h2>Quét thẻ đại biểu</h2>
@@ -311,7 +348,7 @@
                   <form class="tools" (ngSubmit)="scan(code, true)">
                     <input
                       name="code"
-                      [disabled]="!config.checkinOpen || busy"
+                      [disabled]="!config.checkinOpen || busy || scanning"
                       [(ngModel)]="code"
                       placeholder="MSSV hoặc mã đại biểu"
                       required
@@ -320,13 +357,18 @@
                     </button>
                   </form>
                 </section>
-                <section aria-live="polite">
+                <section>
                   <h2>{{ present }} / {{ rows.length }} đại biểu có mặt</h2>
                   @if (!config.checkinOpen) {
                     <p>
                       Quét QR và nhập mã thủ công đang tạm dừng trên tất cả thiết bị. Các lượt đã
                       ghi nhận được giữ nguyên.
                     </p>
+                  } @else if (scanning) {
+                    <p>Đang xác nhận điểm danh…</p>
+                  } @else if (scanError) {
+                    <div class="alert warn">{{ scanError }}</div>
+                    <p>Đưa thẻ ra khỏi khung hình rồi quét lại hoặc nhập mã thủ công.</p>
                   } @else if (scanResult) {
                     <div class="alert" [class.warn]="scanResult.duplicate">
                       {{ scanResult.duplicate ? 'Đã điểm danh trước đó' : 'Điểm danh thành công' }}

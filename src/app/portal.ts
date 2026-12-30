@@ -77,6 +77,11 @@ export class Portal implements OnDestroy {
   newRow: any = emptyRow();
   code = '';
   scanResult: any;
+  scanPopup: 'pending' | 'success' | 'duplicate' | 'error' | null = null;
+  scanError = '';
+  private popupTimer?: ReturnType<typeof setTimeout>;
+  private lastRead?: { code: string; at: number };
+  private scanVersion = 0;
   scanner?: Html5Qrcode;
   camera = false;
   scanning = false;
@@ -136,6 +141,7 @@ export class Portal implements OnDestroy {
     }, 5000);
   }
   ngOnDestroy() {
+    this.resetScan();
     this.clearQR();
     this.destroyed = true;
     clearInterval(this.poll);
@@ -268,6 +274,7 @@ export class Portal implements OnDestroy {
   }
   go(tab: number, filter = '') {
     if (!this.allowedTab(tab)) return;
+    this.resetScan();
     this.editGrant();
     this.drawer = false;
     this.stop();
@@ -279,7 +286,6 @@ export class Portal implements OnDestroy {
     this.detail = null;
     this.clearQR();
     this.notify('');
-    this.scanResult = null;
     window.scrollTo(0, 0);
     if (this.admin && tab === 6) {
       this.settings = { ...this.config };
@@ -519,6 +525,7 @@ export class Portal implements OnDestroy {
       const result = await this.auth.request('checkin-gate', { open });
       this.config.checkinOpen = result.open;
       if (!result.open) {
+        this.resetScan();
         await this.stop();
         this.scanResult = null;
         this.code = '';
@@ -526,28 +533,53 @@ export class Portal implements OnDestroy {
       await this.refresh();
     });
   }
+  dismissScan() {
+    clearTimeout(this.popupTimer);
+    this.scanPopup = null;
+    this.cd.markForCheck();
+  }
+  private resetScan() {
+    this.scanVersion++;
+    this.dismissScan();
+    this.scanResult = null;
+    this.scanError = '';
+    this.lastRead = undefined;
+    this.scanning = false;
+  }
   async scan(code: string, manual = false) {
-    if (this.scanning || this.busy || !code || !this.config.checkinOpen) return;
+    code = code.trim();
+    if (!code || this.busy || !this.config.checkinOpen) return;
+    // A stationary card is decoded repeatedly. Allow the next distinct card immediately.
+    if (!manual && this.lastRead?.code === code) {
+      const now = Date.now();
+      const stillVisible = now - this.lastRead.at < 1500;
+      this.lastRead.at = now;
+      if (stillVisible) return;
+    }
+    if (this.scanning) return;
+    if (!manual) this.lastRead = { code, at: Date.now() };
+    const version = ++this.scanVersion;
+    clearTimeout(this.popupTimer);
+    this.scanPopup = 'pending';
+    this.scanError = '';
     this.scanning = true;
     this.scanResult = null;
     this.notify('');
     try {
-      this.scanResult = await this.auth.request('checkin', { code, manual });
+      const result = await this.auth.request('checkin', { code, manual });
+      if (version !== this.scanVersion) return;
+      this.scanResult = result;
+      this.scanPopup = result.duplicate ? 'duplicate' : 'success';
       this.code = '';
-      await this.refresh();
     } catch (e: any) {
-      this.notify(e.message, true);
-      await this.refresh();
-    } finally {
-      this.cd.markForCheck();
-      setTimeout(
-        () => {
-          this.scanning = false;
-          this.cd.markForCheck();
-        },
-        manual ? 300 : 2400,
-      );
+      if (version !== this.scanVersion) return;
+      this.scanError = e.message || 'Vui lòng kiểm tra lại mã và kết nối.';
+      this.scanPopup = 'error';
     }
+    this.scanning = false;
+    this.popupTimer = setTimeout(() => this.dismissScan(), this.scanError ? 5500 : 3200);
+    this.cd.markForCheck();
+    await this.refresh();
   }
   start() {
     if (!this.config.checkinOpen) return;
@@ -574,6 +606,7 @@ export class Portal implements OnDestroy {
   }
   async stop() {
     this.camera = false;
+    this.lastRead = undefined;
     const reader = this.scanner;
     if (reader?.isScanning) await reader.stop().catch(() => {});
   }
