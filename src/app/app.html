@@ -21,7 +21,7 @@
       <h2>Chi đoàn {{ greeting.unit }}</h2>
     }
     <strong>{{
-      offline ? 'Đang mất kết nối' : 'Đã có mặt ' + present + ' / ' + rows.length + ' đại biểu'
+      offline ? 'Đang mất kết nối' : 'Đã có mặt ' + present + '/' + config.limit + ' đại biểu'
     }}</strong>
     <button class="plain" (click)="go(0)">Thoát trình chiếu</button>
   </div>
@@ -88,8 +88,8 @@
                 <button [disabled]="!allowedTab(1)" (click)="go(1, m[2])">
                   {{ m[0] }}<b>{{ m[1] }}</b
                   ><span>{{
-                    rows.length
-                      ? ((m[1] * 100) / rows.length).toLocaleString('vi-VN', {
+                    summonedCount
+                      ? ((m[1] * 100) / summonedCount).toLocaleString('vi-VN', {
                           maximumFractionDigits: 2,
                         }) + '%'
                       : '—'
@@ -102,14 +102,18 @@
                 <h2>Tiến độ Đại hội</h2>
                 @for (m of metrics.slice(1, 3); track m[0]) {
                   <div class="line">
-                    {{ m[0] }} <b>{{ m[1] }} / {{ rows.length }}</b>
+                    {{ m[0] }} <b>{{ m[1] }} / {{ summonedCount }}</b>
                   </div>
-                  <progress [value]="m[1]" [max]="rows.length || 1"></progress>
+                  <progress [value]="m[1]" [max]="summonedCount || 1"></progress>
                 }
                 <div class="line">
                   Chưa khai báo
-                  <button class="plain" [disabled]="!allowedTab(1)" (click)="go(1, 'pending')">
-                    {{ rows.length - submitted }} đại biểu
+                  <button
+                    class="plain"
+                    [disabled]="!allowedTab(1)"
+                    (click)="go(1, 'pendingSummoned')"
+                  >
+                    {{ summonedCount - submitted }} đại biểu
                   </button>
                 </div>
                 @if (can('roster')) {
@@ -173,7 +177,17 @@
                           >Mã ĐB<input readonly value="Tự cấp khi lưu · IS_001, IS_002…"
                         /></label>
                       } @else {
-                        <label>{{ headers[i] }}<input [(ngModel)]="newRow[k]" /></label>
+                        @if (k === 'kind') {
+                          <label
+                            >Loại đại biểu<select [(ngModel)]="newRow.kind">
+                              @for (type of config.kinds; track type) {
+                                <option>{{ type }}</option>
+                              }
+                            </select></label
+                          >
+                        } @else {
+                          <label>{{ headers[i] }}<input [(ngModel)]="newRow[k]" /></label>
+                        }
                       }
                     }
                     <label
@@ -296,6 +310,40 @@
               }
             </section>
             @if (can('checkin')) {
+              @if (replacement) {
+                <div class="shade"></div>
+                <section
+                  class="replacement"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Xác nhận thay thế"
+                >
+                  <h2>Điểm danh đại biểu dự khuyết</h2>
+                  <b>{{ replacement.fullName }} · {{ replacement.id }} · {{ replacement.unit }}</b>
+                  <label
+                    >Đại biểu chính thức vắng mặt
+                    <select [(ngModel)]="replacementId">
+                      <option value="" disabled>Chọn người được thay thế</option>
+                      @for (person of replacement.choices; track person.id) {
+                        <option [value]="person.id">
+                          {{ person.id }} · {{ person.fullName || 'Chưa có tên' }}
+                          {{ person.absence || '' }}
+                        </option>
+                      }
+                    </select>
+                  </label>
+                  <p>
+                    Chỉ xác nhận khi người được chọn không tham dự. Hai người dùng chung một suất
+                    của Chi đoàn.
+                  </p>
+                  <div class="tools">
+                    <button [disabled]="!replacementId || busy" (click)="resolveReplacement(true)">
+                      Xác nhận điểm danh
+                    </button>
+                    <button class="plain" (click)="resolveReplacement(false)">Hủy</button>
+                  </div>
+                </section>
+              }
               <div role="status" aria-live="polite" aria-atomic="true">
                 @if (scanPopup) {
                   <div
@@ -322,6 +370,9 @@
                       @if (scanResult) {
                         <div class="scan-name">{{ scanResult.fullName }}</div>
                         <div>{{ scanResult.detail }} · {{ scanResult.unit }}</div>
+                        @if (scanResult.replaces) {
+                          <div>Thay cho {{ scanResult.replaces }}</div>
+                        }
                         <div>{{ time(scanResult.arrived) }}</div>
                       } @else if (scanError) {
                         <div>{{ scanError }}</div>
@@ -358,7 +409,7 @@
                   </form>
                 </section>
                 <section>
-                  <h2>{{ present }} / {{ rows.length }} đại biểu có mặt</h2>
+                  <h2>{{ present }} / {{ config.limit }} đại biểu có mặt</h2>
                   @if (!config.checkinOpen) {
                     <p>
                       Quét QR và nhập mã thủ công đang tạm dừng trên tất cả thiết bị. Các lượt đã
@@ -438,6 +489,10 @@
                 }
                 <select aria-label="Trạng thái" [(ngModel)]="filter" (ngModelChange)="page = 0">
                   <option value="">Tất cả trạng thái</option>
+                  <option value="summoned">Được triệu tập</option>
+                  <option value="submittedSummoned">Triệu tập · Đã khai báo</option>
+                  <option value="pendingSummoned">Triệu tập · Chưa khai báo</option>
+                  <option value="missingSummoned">Triệu tập · Chưa có mặt</option>
                   <option value="submitted">Đã khai báo</option>
                   <option value="pending">Chưa khai báo</option>
                   <option value="arrived">Có mặt</option>
@@ -530,13 +585,13 @@
           }
           @if (tab === 3 || tab === 4) {
             <section>
-              <h2>{{ rows.length }} đại biểu được triệu tập</h2>
+              <h2>{{ summonedCount }} đại biểu được triệu tập</h2>
               <p>
-                Tỷ lệ tính trên toàn bộ danh sách triệu tập. {{ rows.length - submitted }} hồ sơ
-                chưa khai báo. Một đại biểu có thể có nhiều thành tích.
+                Tỷ lệ tính trên danh sách triệu tập sau thay thế. {{ summonedCount - submitted }} hồ
+                sơ chưa khai báo. Một đại biểu có thể có nhiều thành tích.
               </p>
               @if (tab === 4) {
-                <button [disabled]="busy || offline || !rows.length" (click)="freeze()">
+                <button [disabled]="busy || offline || !summonedCount" (click)="freeze()">
                   Chốt số liệu hiện tại
                 </button>
                 @for (r of reports; track r._id) {
@@ -562,7 +617,7 @@
                         <span>{{ v.name }}</span
                         ><b>{{ v.count }} · {{ v.percent }}</b>
                       </div>
-                      <progress [value]="v.count" [max]="rows.length || 1"></progress>
+                      <progress [value]="v.count" [max]="summonedCount || 1"></progress>
                     }
                   </section>
                 }
@@ -1014,7 +1069,16 @@
               [readonly]="!detail.missingEmail"
               [(ngModel)]="detail.email"
           /></label>
-          <label>Loại đại biểu<input maxlength="150" [(ngModel)]="detail.kind" /></label>
+          <label
+            >Loại đại biểu<select
+              [disabled]="detail.checkedIn || !!detail.replacedBy"
+              [(ngModel)]="detail.kind"
+            >
+              @for (type of config.kinds; track type) {
+                <option>{{ type }}</option>
+              }
+            </select></label
+          >
           <label>Họ và tên<input [(ngModel)]="detail.fullName" /></label>
           <label>Chi đoàn<input [(ngModel)]="detail.unit" /></label>
           <label

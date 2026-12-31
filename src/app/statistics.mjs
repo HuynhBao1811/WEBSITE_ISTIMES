@@ -1,4 +1,6 @@
 export function attendance(d, c) {
+  if (d.replacedBy) return 'Được thay bởi ' + d.replacedBy;
+  if (d.kind === 'Dự khuyết' && !d.checkedIn) return 'Chờ thay thế';
   if (!d.checkedIn) return d.absence || 'Chưa đến';
   return c.late && Date.parse(d.arrived || '') > Date.parse(c.date + 'T' + c.late + ':00+07:00')
     ? 'Đến muộn'

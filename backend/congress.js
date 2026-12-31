@@ -1,4 +1,11 @@
 const fields = require('../src/app/fields.json');
+const {
+  limit,
+  kinds,
+  canonicalKind,
+  summoned,
+  normalizeAchievements,
+} = require('./congress-rules');
 const { pending, present, nextId, assignMissingIds, idCollation } = require('./roster');
 const randomQR = () => require('crypto').randomBytes(32).toString('hex');
 const defaults = {
@@ -23,6 +30,7 @@ function date(v) {
   );
 }
 function profile(input, complete) {
+  normalizeAchievements(input);
   const p = { dob: str(input?.dob, 10) };
   check(!complete || (date(p.dob) && Date.parse(p.dob) < Date.now()), 'Ngày sinh không hợp lệ.');
   for (const [key, [label, ...options]] of Object.entries(fields)) {
@@ -46,7 +54,8 @@ function roster(row, i) {
     id = str(row?.id, 32);
   const fullName = str(row?.fullName),
     unit = str(row?.unit),
-    kind = row?.kind == null ? 'Chính thức' : str(row.kind);
+    kind = row?.kind == null ? 'Chính thức' : canonicalKind(str(row.kind));
+  check(!row?.kind || kind, 'Loại đại biểu không hợp lệ ở dòng ' + (i + 2));
   check(
     (mssv || email) &&
       [row?.mssv, row?.email, row?.id, row?.fullName, row?.unit, row?.kind].every(
@@ -78,6 +87,7 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
     value: Object,
     checkinOpen: Boolean,
     checkinRevision: Number,
+    rosterRevision: Number,
   });
   const Audit = model('Audit', {
     time: { type: Date, index: true },
@@ -89,7 +99,7 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
   const active = { active: { $ne: false } };
   const config = async (session = null) => {
     const doc = await Config.findById('current').session(session).lean();
-    return { ...defaults, ...doc?.value, checkinOpen: doc?.checkinOpen === true };
+    return { ...defaults, ...doc?.value, limit, kinds, checkinOpen: doc?.checkinOpen === true };
   };
   const required = {
     audit: 'audit',
@@ -133,13 +143,32 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
         mongoose.connection.transaction(
           async (session) => {
             const result = await handler(req.body || {}, session, req.authUser);
-            if (!result.duplicate)
+            if (!result.duplicate && ['delegates', 'import', 'manage'].includes(path)) {
+              // Serialize changes to the roster so concurrent imports cannot exceed the limit.
+              await Config.updateOne(
+                { _id: 'current' },
+                { $inc: { rosterRevision: 1 } },
+                { session, upsert: true },
+              );
+              const count = await Delegate.countDocuments({
+                ...active,
+                kind: { $in: kinds.slice(0, 3) },
+              }).session(session);
+              check(
+                count <= limit,
+                'Vượt quá 80 suất triệu tập. Vui lòng kiểm tra loại đại biểu.',
+                409,
+              );
+            }
+            if (!result.duplicate && !result.choices)
               await Audit.create(
                 [
                   {
                     actor: req.authUser.email,
                     action,
-                    detail: result.detail || '',
+                    detail: result.replaces
+                      ? result.detail + ' thay ' + result.replaces
+                      : result.detail || '',
                     time: new Date(),
                   },
                 ],
@@ -172,6 +201,12 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
     const current = await config();
     const rows = isAdmin ? await Delegate.find(active, '-draft -qr').sort({ id: 1 }).lean() : [];
     const mine = await Delegate.findOne({ ...active, email: user.email }, '-notes').lean();
+    normalizeAchievements(mine?.profile);
+    normalizeAchievements(mine?.draft);
+    for (const row of rows) {
+      normalizeAchievements(row.profile);
+      row.summoned = summoned(row);
+    }
     let groups = [];
     if (can('stats')) {
       const { summarize } = await import('../src/app/statistics.mjs');
@@ -180,15 +215,35 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
         label,
         options,
       }));
-      groups = summarize(rows, current, entries);
+      groups = summarize(
+        rows.filter((r) => r.summoned),
+        current,
+        entries,
+      );
     }
     const visible = rows.map((row) => {
       const d = present(row);
       if (can('roster')) return d;
-      const summary = { checkedIn: !!d.checkedIn, submittedAt: !!d.submittedAt };
+      const summary = {
+        checkedIn: !!d.checkedIn,
+        submittedAt: !!d.submittedAt,
+        summoned: d.summoned,
+      };
       if (can('checkin') || can('qr')) {
         const { id, fullName, unit, mssv, arrived, absence, needsIdentity, kind } = d;
-        return { ...summary, id, fullName, unit, mssv, arrived, absence, needsIdentity, kind };
+        return {
+          ...summary,
+          id,
+          fullName,
+          unit,
+          mssv,
+          arrived,
+          absence,
+          needsIdentity,
+          kind,
+          replaces: d.replaces,
+          replacedBy: d.replacedBy,
+        };
       }
       if (can('screen') && d.checkedIn)
         return { ...summary, fullName: d.fullName, unit: d.unit, arrived: d.arrived };
@@ -202,6 +257,7 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
     check(mongoose.isObjectIdOrHexString(req.params.id), 'Mã không hợp lệ.');
     const doc = await Report.findById(req.params.id).lean();
     check(doc, 'Không tìm thấy báo cáo.', 404);
+    for (const r of doc.rows) normalizeAchievements(r.profile);
     return doc;
   });
   admin('card/:id', async (req) => {
@@ -256,7 +312,12 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
         row = roster(input, i);
       } catch (err) {
         if (!err.safe) throw err;
-        return error('Cần MSSV hoặc email UEL. Kiểm tra định dạng mã và email.', 400);
+        return error(
+          err.safe.startsWith('Loại')
+            ? err.safe
+            : 'Cần MSSV hoặc email UEL. Kiểm tra định dạng mã và email.',
+          400,
+        );
       }
       const { email, mssv } = row;
       const id = row.id.toUpperCase();
@@ -381,6 +442,35 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
     );
     const duplicate = !!d.checkedIn;
     if (!duplicate) {
+      check(canonicalKind(d.kind), 'Cần bổ sung loại đại biểu trước khi điểm danh.', 409);
+      check(!d.replacedBy, 'Suất này đã được đại biểu ' + d.replacedBy + ' thay thế.', 409);
+      if (d.kind === 'Dự khuyết') {
+        check(d.unit?.trim(), 'Thiếu Chi đoàn để xác định người thay thế.', 409);
+        const choices = await Delegate.find(
+          {
+            ...active,
+            kind: 'Chính thức',
+            unit: d.unit,
+            checkedIn: { $ne: true },
+            replacedBy: null,
+          },
+          'id fullName absence -_id',
+        )
+          .collation(idCollation)
+          .sort({ id: 1 })
+          .session(s)
+          .lean();
+        check(choices.length, 'Chi đoàn không còn suất chính thức có thể thay thế.', 409);
+        if (!b.replaces) return { choices, fullName: d.fullName, unit: d.unit, id: d.id };
+        const target = choices.find((o) => o.id === b.replaces);
+        check(
+          target,
+          'Chỉ được thay một đại biểu chính thức chưa có mặt trong cùng Chi đoàn.',
+          409,
+        );
+        await Delegate.updateOne({ id: target.id }, { $set: { replacedBy: d.id } }, { session: s });
+        d.replaces = target.id;
+      } else check(!b.replaces, 'Chỉ đại biểu dự khuyết được thay thế.', 409);
       // A concurrent close must conflict with the scan, even under snapshot isolation.
       const gate = await Config.updateOne(
         { _id: 'current', checkinOpen: true },
@@ -388,20 +478,45 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
         { session: s },
       );
       check(gate.matchedCount, closed, 409);
+      check(
+        (await Delegate.countDocuments({ ...active, checkedIn: true }).session(s)) < limit,
+        'Đã đủ 80 đại biểu.',
+        409,
+      );
       d.checkedIn = true;
       d.arrived = new Date();
       d.absence = '';
       await d.save({ session: s });
     }
-    return { detail: d.id, duplicate, fullName: d.fullName, unit: d.unit, arrived: d.arrived };
+    return {
+      detail: d.id,
+      duplicate,
+      fullName: d.fullName,
+      unit: d.unit,
+      arrived: d.arrived,
+      replaces: d.replaces,
+    };
   });
   write('manage', 'Điều chỉnh đại biểu', async (b, s, user) => {
     const d = await Delegate.findOne({ ...active, id: str(b.id) }).session(s);
     check(d, 'Không tìm thấy đại biểu.', 404);
     const reason = str(b.reason, 400);
+    check(
+      !d.replacedBy,
+      'Hãy hủy điểm danh của đại biểu thay thế ' + d.replacedBy + ' trước.',
+      409,
+    );
     switch (b.action) {
       case 'Hủy điểm danh':
         check(reason && d.checkedIn, 'Cần lý do và lượt điểm danh hợp lệ.');
+        if (d.replaces) {
+          await Delegate.updateOne(
+            { id: d.replaces, replacedBy: d.id },
+            { $unset: { replacedBy: 1 } },
+            { session: s },
+          );
+          d.replaces = undefined;
+        }
         d.checkedIn = false;
         d.arrived = undefined;
         break;
@@ -416,6 +531,11 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
         d.qr = undefined;
         break;
       case 'Lưu thông tin':
+        check(
+          !d.replaces || str(b.unit) === d.unit,
+          'Hãy hủy điểm danh trước khi đổi Chi đoàn.',
+          409,
+        );
         if (b.mssv && d.mssv === pending(d.id)) {
           const mssv = str(b.mssv, 32).toUpperCase();
           check(/^[A-Z0-9_-]+$/.test(mssv), 'MSSV không hợp lệ.');
@@ -428,7 +548,14 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
         }
         if (b.kind !== undefined) {
           check(str(b.kind) || (!d.kind && b.kind === ''), 'Vui lòng nhập loại đại biểu.');
-          d.kind = str(b.kind);
+          const kind = canonicalKind(str(b.kind));
+          check(kind || !b.kind, 'Loại đại biểu không hợp lệ.');
+          check(
+            !d.checkedIn || kind === d.kind,
+            'Hãy hủy điểm danh trước khi đổi loại đại biểu.',
+            409,
+          );
+          d.kind = kind;
         }
         if (b.supplement) {
           const extra = profile(b.supplement, false);
@@ -472,7 +599,9 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
     return { detail: [d.id, b.action, reason].filter(Boolean).join(' · ') };
   });
   write('reports', 'Chốt số liệu', async (_, s, user) => {
-    const rows = await Delegate.find(active, '-qr -draft -notes').sort({ id: 1 }).session(s).lean();
+    const rows = (
+      await Delegate.find(active, '-qr -draft -notes').sort({ id: 1 }).session(s).lean()
+    ).filter(summoned);
     check(rows.length, 'Chưa có đại biểu.');
     const [report] = await Report.create(
       [{ rows: rows.map(present), config: await config(s), time: new Date(), actor: user.email }],

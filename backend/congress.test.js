@@ -187,7 +187,10 @@ test('roster, private survey, password, concurrent scans and frozen reports', as
     { ...row, id: '' },
     { ...blank(11), email: own.email.toUpperCase(), fullName: 'Không ghi đè' },
     ...ADMIN_EMAILS.filter((e) => e !== own.email).map((email, i) => ({ ...blank(50 + i), email })),
-    ...Array.from({ length: 144 }, (_, i) => blank(1000 + i)),
+    ...Array.from({ length: 144 }, (_, i) => ({
+      ...blank(1000 + i),
+      kind: i < 35 ? 'Chính thức' : 'Dự khuyết',
+    })),
   ];
   const Delegate = m.model('Delegate');
   const old = await Delegate.find().sort({ id: 1 }).lean();
@@ -277,6 +280,39 @@ test('roster, private survey, password, concurrent scans and frozen reports', as
     (await call('state')).rows.find((d) => d.id === byStudent.id).email,
     'new880@st.uel.edu.vn',
   );
+  const officialUser = await session('new880@st.uel.edu.vn');
+  await call('survey', { ...survey, achievements: ['Văn thể mỹ'] }, officialUser);
+  const official = (await call('state', null, officialUser)).mine;
+  assert.equal(official.profile.achievements[0], require('../src/app/fields.json').achievements[8]);
+  const beforeSwap = await call('state');
+  assert.equal(beforeSwap.config.limit, 80);
+  const count = beforeSwap.rows.filter((r) => r.summoned).length;
+  assert.ok(!beforeSwap.rows.find((r) => r.id === frozen.id).summoned);
+  const options = await call('checkin', { code: frozen.qr });
+  assert.deepEqual(
+    options.choices.map((r) => r.id),
+    [official.id],
+  );
+  await call('checkin', { code: frozen.qr, replaces: row.id }, admin, 409);
+  await call('checkin', { code: frozen.qr, replaces: official.id });
+  await call('checkin', { code: official.qr }, admin, 409);
+  assert.ok((await call('checkin', { code: frozen.qr })).duplicate);
+  const snapshot = await call('reports/' + (await call('reports', {})).id);
+  assert.equal(snapshot.rows.length, count);
+  assert.ok(snapshot.rows.some((r) => r.id === frozen.id && r.replaces === official.id));
+  assert.ok(!snapshot.rows.some((r) => r.id === official.id));
+  await call('manage', { id: frozen.id, action: 'Hủy điểm danh', reason: 'test' });
+  await call('checkin', { code: official.qr });
+  await call('checkin', { code: frozen.qr }, admin, 409);
+  const fill = Array.from({ length: 80 - count }, (_, i) => ({
+    ...blank(9000 + i),
+    kind: i % 2 ? 'Đương nhiên' : 'Chỉ định',
+  }));
+  await call('import', { rows: fill });
+  await call('delegates', manual(8000), admin, 409);
+  await call('import', { rows: [blank(8001)] }, admin, 409);
+  await call('delegates', { ...manual(8002), kind: 'Dự khuyết' });
+  assert.equal((await call('state')).rows.filter((r) => r.summoned).length, 80);
   await call('config', { title: 'Test', date: '2027-01-17', locked: true });
   await call('survey', survey, user, 409);
   const extra = { email: 'extra@st.uel.edu.vn', permissions: ['checkin'] };

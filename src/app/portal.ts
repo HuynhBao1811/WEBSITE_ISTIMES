@@ -127,6 +127,9 @@ export class Portal implements OnDestroy {
   password = '';
   repeat = '';
   submitted = 0;
+  summonedCount = 0;
+  replacement: any;
+  replacementId = '';
   present = 0;
   recent: any[] = [];
   metrics: any[] = [];
@@ -196,6 +199,10 @@ export class Portal implements OnDestroy {
         [r.fullName, r.id, r.mssv, r.email].some((x) => x?.toLowerCase().includes(q)) &&
         (!this.filter ||
           {
+            summoned: r.summoned,
+            submittedSummoned: r.summoned && !!r.submittedAt,
+            pendingSummoned: r.summoned && !r.submittedAt,
+            missingSummoned: r.summoned && !r.checkedIn,
             submitted: !!r.submittedAt,
             pending: !r.submittedAt,
             arrived: !!r.checkedIn,
@@ -246,6 +253,7 @@ export class Portal implements OnDestroy {
         this.mine?._id !== data.mine?._id || this.mine?.submittedAt !== data.mine?.submittedAt;
       Object.assign(this, data);
       if (this.admin && this.tab === 2 && !this.config.checkinOpen) {
+        if (this.replacement) this.resetScan();
         if (this.camera) await this.stop();
         this.scanResult = null;
         this.code = '';
@@ -272,17 +280,18 @@ export class Portal implements OnDestroy {
       );
       if (this.kind && !this.kinds.includes(this.kind)) this.kind = '';
       if (this.page && this.page * 25 >= this.filtered.length) this.page = 0;
-      this.submitted = this.rows.filter((r) => r.submittedAt).length;
+      this.summonedCount = this.rows.filter((r) => r.summoned).length;
+      this.submitted = this.rows.filter((r) => r.summoned && r.submittedAt).length;
       this.recent = this.rows
         .filter((r) => r.checkedIn)
         .sort((a, b) => Date.parse(b.arrived) - Date.parse(a.arrived));
       this.present = this.recent.length;
-      const total = this.rows.length;
+      const total = this.summonedCount;
       this.metrics = [
-        ['Triệu tập', total, ''],
-        ['Đã khai báo', this.submitted, 'submitted'],
+        ['Triệu tập', total, 'summoned'],
+        ['Đã khai báo', this.submitted, 'submittedSummoned'],
         ['Có mặt', this.present, 'arrived'],
-        ['Chưa có mặt', total - this.present, 'missing'],
+        ['Chưa có mặt', total - this.present, 'missingSummoned'],
       ];
       this.groups = data.groups || [];
       const latest = this.recent[0];
@@ -571,6 +580,7 @@ export class Portal implements OnDestroy {
     this.cd.markForCheck();
   }
   private resetScan() {
+    this.replacement = null;
     this.scanVersion++;
     this.dismissScan();
     this.scanResult = null;
@@ -578,11 +588,17 @@ export class Portal implements OnDestroy {
     this.lastRead = undefined;
     this.scanning = false;
   }
-  async scan(code: string, manual = false) {
+  resolveReplacement(confirm: boolean) {
+    const pending = this.replacement;
+    if (!pending || (confirm && !this.replacementId)) return;
+    this.replacement = null;
+    if (confirm) this.scan(pending.code, pending.manual, this.replacementId);
+  }
+  async scan(code: string, manual = false, replaces?: string) {
     code = code.trim();
-    if (!code || this.busy || !this.config.checkinOpen) return;
+    if (this.replacement || !code || this.busy || !this.config.checkinOpen) return;
     // A stationary card is decoded repeatedly. Allow the next distinct card immediately.
-    if (!manual && this.lastRead?.code === code) {
+    if (!replaces && !manual && this.lastRead?.code === code) {
       const now = Date.now();
       const stillVisible = now - this.lastRead.at < 1500;
       this.lastRead.at = now;
@@ -598,8 +614,15 @@ export class Portal implements OnDestroy {
     this.scanResult = null;
     this.notify('');
     try {
-      const result = await this.auth.request('checkin', { code, manual });
+      const result = await this.auth.request('checkin', { code, manual, replaces });
       if (version !== this.scanVersion) return;
+      if (result.choices) {
+        this.scanning = false;
+        this.dismissScan();
+        this.replacementId = '';
+        this.replacement = { ...result, code, manual };
+        return;
+      }
       this.scanResult = result;
       this.scanPopup = result.duplicate ? 'duplicate' : 'success';
       this.code = '';

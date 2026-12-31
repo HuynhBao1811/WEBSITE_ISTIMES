@@ -55,6 +55,8 @@ const Delegate = mongoose.model(
       arrived: Date,
       notes: String,
       absence: String,
+      replaces: String,
+      replacedBy: String,
       review: String,
       draft: Object,
     },

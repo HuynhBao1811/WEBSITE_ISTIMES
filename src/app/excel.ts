@@ -34,6 +34,11 @@ export async function download(title: string, rows: any[], config: any, report?:
   function table(name: string, data: any[][]) {
     const s = book.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 1 }] });
     s.addRows(data);
+    s.eachRow((row) => {
+      row.eachCell((cell) => {
+        if (cell.text.length > 60) cell.alignment = { wrapText: true, vertical: 'middle' };
+      });
+    });
     s.columns.forEach(
       (c, i) =>
         (c.width = Math.min(68, Math.max(16, ...data.map((r) => String(r[i] ?? '').length + 5)))),
@@ -71,6 +76,7 @@ export async function download(title: string, rows: any[], config: any, report?:
             'Ngày sinh',
             ...entries.map((e) => e.label),
             'Thẩm tra',
+            'Thay cho mã ĐB',
           ],
           ...rows.map((r) => [
             ...columns.map((k) => r[k]),
@@ -83,6 +89,7 @@ export async function download(title: string, rows: any[], config: any, report?:
               return Array.isArray(v) ? v.join(', ') : v;
             }),
             r.review || 'Theo danh sách',
+            r.replaces || '',
           ]),
         ],
   );
