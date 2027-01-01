@@ -50,6 +50,8 @@ const Delegate = mongoose.model(
       active: Boolean,
       profile: Object,
       submittedAt: Date,
+      rsvp: Boolean,
+      rsvpAt: Date,
       qr: { type: String, unique: true, sparse: true },
       checkedIn: Boolean,
       arrived: Date,

@@ -376,6 +376,30 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
       skipped,
     };
   });
+  function setRsvp(d, value) {
+    check(typeof value === 'boolean', 'Vui lòng chọn Có hoặc Không.');
+    if (d.rsvp === value) return false;
+    d.rsvp = value;
+    d.rsvpAt = new Date();
+    return true;
+  }
+  write(
+    'rsvp',
+    'Phúc đáp tham dự',
+    async (b, s, user) => {
+      const d = await Delegate.findOne({ ...active, email: user.email }).session(s);
+      check(d, 'Không có tên trong danh sách triệu tập.', 403);
+      const changed = setRsvp(d, b.rsvp);
+      if (changed) await d.save({ session: s });
+      return {
+        detail: d.id + (d.rsvp ? ' · Có tham dự' : ' · Không tham dự'),
+        rsvp: d.rsvp,
+        rsvpAt: d.rsvpAt,
+        duplicate: !changed,
+      };
+    },
+    requireUser,
+  );
   for (const submit of [true, false])
     write(
       submit ? 'survey' : 'draft',
@@ -401,6 +425,7 @@ module.exports = (app, { mongoose, Delegate, requireUser, requireAdmin }) => {
           } else Object.assign(p, identity);
         }
         if (submit) {
+          if (b.rsvp !== undefined) setRsvp(d, b.rsvp);
           d.qr = randomQR();
           d.profile = p;
           d.submittedAt = new Date();

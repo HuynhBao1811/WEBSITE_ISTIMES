@@ -1,0 +1,872 @@
+{
+  "widths": [
+    28,
+    80,
+    13.88671875,
+    12.109375
+  ],
+  "header": [
+    "Chỉ tiêu",
+    "Nội dung",
+    "Số lượng",
+    "Tỷ lệ"
+  ],
+  "meta": [
+    {
+      "style": 0,
+      "label": "Chỉ tiêu"
+    },
+    {
+      "style": 1,
+      "label": "Đại hội"
+    },
+    {
+      "style": 1,
+      "label": "Nhiệm kỳ"
+    },
+    {
+      "style": 2,
+      "label": "Ngày"
+    },
+    {
+      "style": 1,
+      "label": "Địa điểm"
+    },
+    {
+      "style": 1,
+      "label": "Thời điểm chốt"
+    },
+    {
+      "style": 1,
+      "label": "Người chốt"
+    },
+    {
+      "style": 3,
+      "label": "Tổng triệu tập"
+    }
+  ],
+  "groups": [
+    {
+      "label": "Khai báo",
+      "items": [
+        {
+          "name": "Đã khai báo",
+          "style": 4
+        },
+        {
+          "name": "Chưa khai báo",
+          "style": 5
+        }
+      ]
+    },
+    {
+      "label": "Điểm danh",
+      "items": [
+        {
+          "name": "Đã đến",
+          "style": 4
+        },
+        {
+          "name": "Chưa đến",
+          "style": 5
+        }
+      ]
+    },
+    {
+      "label": "Chi đoàn",
+      "items": [
+        {
+          "name": "K26406",
+          "style": 4
+        },
+        {
+          "name": "K25406",
+          "style": 6
+        },
+        {
+          "name": "K25416",
+          "style": 6
+        },
+        {
+          "name": "K25411E",
+          "style": 6
+        },
+        {
+          "name": "K24411E",
+          "style": 6
+        },
+        {
+          "name": "K23416",
+          "style": 6
+        },
+        {
+          "name": "K24411",
+          "style": 6
+        },
+        {
+          "name": "K24416",
+          "style": 6
+        },
+        {
+          "name": "K24406",
+          "style": 6
+        },
+        {
+          "name": "K25411",
+          "style": 6
+        },
+        {
+          "name": "K26411",
+          "style": 6
+        },
+        {
+          "name": "K23406",
+          "style": 6
+        },
+        {
+          "name": "K23411T",
+          "style": 6
+        },
+        {
+          "name": "K23411",
+          "style": 6
+        },
+        {
+          "name": "K234112E",
+          "style": 6
+        },
+        {
+          "name": "K234111E",
+          "style": 6
+        },
+        {
+          "name": "K24406H",
+          "style": 6
+        },
+        {
+          "name": "K25406H",
+          "style": 6
+        },
+        {
+          "name": "K26411E",
+          "style": 6
+        },
+        {
+          "name": "K26406H",
+          "style": 6
+        },
+        {
+          "name": "K26416",
+          "style": 5
+        }
+      ]
+    },
+    {
+      "label": "Loại đại biểu",
+      "items": [
+        {
+          "name": "Chính thức",
+          "style": 4
+        },
+        {
+          "name": "Đương nhiên",
+          "style": 6
+        },
+        {
+          "name": "Chỉ định",
+          "style": 5
+        }
+      ]
+    },
+    {
+      "label": "Thẩm tra",
+      "items": [
+        {
+          "name": "Theo danh sách",
+          "style": 3
+        }
+      ]
+    },
+    {
+      "label": "Độ tuổi tại ngày Đại hội",
+      "items": [
+        {
+          "name": "18 tuổi",
+          "style": 4
+        },
+        {
+          "name": "19 tuổi",
+          "style": 6
+        },
+        {
+          "name": "20 tuổi",
+          "style": 6
+        },
+        {
+          "name": "Chưa có dữ liệu",
+          "style": 5
+        }
+      ]
+    },
+    {
+      "label": "Giới tính",
+      "items": [
+        {
+          "name": "Nam",
+          "style": 4
+        },
+        {
+          "name": "Nữ",
+          "style": 6
+        },
+        {
+          "name": "Chưa có dữ liệu",
+          "style": 5
+        }
+      ]
+    },
+    {
+      "label": "Dân tộc",
+      "items": [
+        {
+          "name": "Kinh",
+          "style": 4
+        },
+        {
+          "name": "Hoa",
+          "style": 6
+        },
+        {
+          "name": "Chăm",
+          "style": 6
+        },
+        {
+          "name": "Khác",
+          "style": 6
+        },
+        {
+          "name": "Chưa có dữ liệu",
+          "style": 5
+        }
+      ]
+    },
+    {
+      "label": "Tôn giáo",
+      "items": [
+        {
+          "name": "Không",
+          "style": 4
+        },
+        {
+          "name": "Phật giáo",
+          "style": 6
+        },
+        {
+          "name": "Công giáo",
+          "style": 6
+        },
+        {
+          "name": "Tin lành",
+          "style": 6
+        },
+        {
+          "name": "Hòa Hảo",
+          "style": 6
+        },
+        {
+          "name": "Khác",
+          "style": 6
+        },
+        {
+          "name": "Chưa có dữ liệu",
+          "style": 5
+        }
+      ]
+    },
+    {
+      "label": "Đảng viên",
+      "items": [
+        {
+          "name": "Có",
+          "style": 4
+        },
+        {
+          "name": "Không",
+          "style": 6
+        },
+        {
+          "name": "Chưa có dữ liệu",
+          "style": 5
+        }
+      ]
+    },
+    {
+      "label": "Trình độ học vấn",
+      "items": [
+        {
+          "name": "Đang học ĐH",
+          "style": 4
+        },
+        {
+          "name": "Thạc sĩ",
+          "style": 6
+        },
+        {
+          "name": "Tiến sĩ",
+          "style": 6
+        },
+        {
+          "name": "Chưa có dữ liệu",
+          "style": 5
+        }
+      ]
+    },
+    {
+      "label": "Lý luận chính trị",
+      "items": [
+        {
+          "name": "Hoàn thành các bài LLCT",
+          "style": 4
+        },
+        {
+          "name": "Sơ cấp",
+          "style": 6
+        },
+        {
+          "name": "Trung cấp",
+          "style": 6
+        },
+        {
+          "name": "Cao cấp",
+          "style": 6
+        },
+        {
+          "name": "Chưa hoàn thành",
+          "style": 6
+        },
+        {
+          "name": "Chưa có dữ liệu",
+          "style": 5
+        }
+      ]
+    },
+    {
+      "label": "Thành tích và danh hiệu",
+      "items": [
+        {
+          "name": "Đoàn viên tiêu biểu",
+          "style": 4
+        },
+        {
+          "name": "Cán bộ Đoàn – Hội tiêu biểu",
+          "style": 6
+        },
+        {
+          "name": "Thanh niên Kinh tế – Luật làm theo lời Bác",
+          "style": 6
+        },
+        {
+          "name": "Bằng khen của Ban Thường vụ Thành Đoàn TP.HCM",
+          "style": 6
+        },
+        {
+          "name": "Bằng khen của Ban Chấp hành Trung ương Đoàn",
+          "style": 6
+        },
+        {
+          "name": "Nghiên cứu khoa học cấp trường",
+          "style": 6
+        },
+        {
+          "name": "Đạt giải thưởng tại các cuộc thi học thuật cấp Trường trở lên",
+          "style": 6
+        },
+        {
+          "name": "Đạt giải thưởng trong các cuộc thi văn hóa, văn nghệ, thể dục, thể thao cấp Trường trở lên",
+          "style": 7
+        },
+        {
+          "name": "Sinh viên 5 tốt cấp Trường",
+          "style": 6
+        },
+        {
+          "name": "Sinh viên 5 tốt cấp ĐHQG",
+          "style": 6
+        },
+        {
+          "name": "Sinh viên 5 tốt cấp Thành phố",
+          "style": 6
+        },
+        {
+          "name": "Chưa có dữ liệu",
+          "style": 5
+        }
+      ]
+    }
+  ],
+  "design": [
+    {
+      "height": 28.05,
+      "ids": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "height": 17.4,
+      "ids": [
+        1,
+        2,
+        3,
+        3
+      ]
+    },
+    {
+      "height": 17.4,
+      "ids": [
+        1,
+        4,
+        3,
+        3
+      ]
+    },
+    {
+      "height": 17.4,
+      "ids": [
+        1,
+        2,
+        3,
+        5
+      ]
+    },
+    {
+      "height": 15.6,
+      "ids": [
+        6,
+        2,
+        3,
+        5
+      ]
+    },
+    {
+      "height": 15.6,
+      "ids": [
+        7,
+        2,
+        3,
+        5
+      ]
+    },
+    {
+      "height": 15.6,
+      "ids": [
+        8,
+        2,
+        3,
+        5
+      ]
+    },
+    {
+      "height": 31.2,
+      "ids": [
+        8,
+        2,
+        3,
+        5
+      ]
+    }
+  ],
+  "styles": [
+    {
+      "font": {
+        "bold": true,
+        "size": 12,
+        "color": {
+          "argb": "FFFFFFFF"
+        },
+        "name": "Times New Roman",
+        "family": 1
+      },
+      "border": {
+        "left": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "right": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "top": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "bottom": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        }
+      },
+      "fill": {
+        "type": "pattern",
+        "pattern": "solid",
+        "fgColor": {
+          "theme": 4,
+          "tint": -0.249977111117893
+        },
+        "bgColor": {
+          "argb": "FF144E8C"
+        }
+      },
+      "alignment": {
+        "horizontal": "center",
+        "vertical": "middle",
+        "wrapText": true
+      }
+    },
+    {
+      "font": {
+        "bold": true,
+        "size": 14,
+        "color": {
+          "argb": "FF000000"
+        },
+        "name": "Times New Roman",
+        "family": 1
+      },
+      "border": {
+        "left": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "right": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "top": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "bottom": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        }
+      },
+      "fill": {
+        "type": "pattern",
+        "pattern": "none"
+      },
+      "alignment": {
+        "horizontal": "left",
+        "vertical": "middle"
+      }
+    },
+    {
+      "font": {
+        "size": 12,
+        "color": {
+          "argb": "FF000000"
+        },
+        "name": "Times New Roman",
+        "family": 1
+      },
+      "border": {
+        "left": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "right": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "top": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "bottom": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        }
+      },
+      "fill": {
+        "type": "pattern",
+        "pattern": "none"
+      },
+      "alignment": {
+        "horizontal": "left",
+        "vertical": "middle",
+        "wrapText": true
+      }
+    },
+    {
+      "font": {
+        "size": 12,
+        "color": {
+          "argb": "FF000000"
+        },
+        "name": "Times New Roman",
+        "family": 1
+      },
+      "border": {
+        "left": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "right": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "top": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "bottom": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        }
+      },
+      "fill": {
+        "type": "pattern",
+        "pattern": "none"
+      },
+      "alignment": {
+        "horizontal": "right",
+        "vertical": "middle"
+      }
+    },
+    {
+      "numFmt": "dd/mm/yyyy",
+      "font": {
+        "size": 12,
+        "color": {
+          "argb": "FF000000"
+        },
+        "name": "Times New Roman",
+        "family": 1
+      },
+      "border": {
+        "left": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "right": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "top": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "bottom": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        }
+      },
+      "fill": {
+        "type": "pattern",
+        "pattern": "none"
+      },
+      "alignment": {
+        "horizontal": "left",
+        "vertical": "middle",
+        "wrapText": true
+      }
+    },
+    {
+      "numFmt": "0.0%",
+      "font": {
+        "size": 12,
+        "color": {
+          "argb": "FF000000"
+        },
+        "name": "Times New Roman",
+        "family": 1
+      },
+      "border": {
+        "left": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "right": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "top": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "bottom": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        }
+      },
+      "fill": {
+        "type": "pattern",
+        "pattern": "none"
+      },
+      "alignment": {
+        "horizontal": "right",
+        "vertical": "middle"
+      }
+    },
+    {
+      "font": {
+        "bold": true,
+        "size": 14,
+        "color": {
+          "argb": "FF000000"
+        },
+        "name": "Times New Roman",
+        "family": 1
+      },
+      "border": {
+        "left": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "right": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "top": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        }
+      },
+      "fill": {
+        "type": "pattern",
+        "pattern": "none"
+      },
+      "alignment": {
+        "horizontal": "left",
+        "vertical": "middle"
+      }
+    },
+    {
+      "font": {
+        "bold": true,
+        "size": 14,
+        "color": {
+          "argb": "FF000000"
+        },
+        "name": "Times New Roman",
+        "family": 1
+      },
+      "border": {
+        "left": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "right": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "bottom": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        }
+      },
+      "fill": {
+        "type": "pattern",
+        "pattern": "none"
+      },
+      "alignment": {
+        "horizontal": "left",
+        "vertical": "middle"
+      }
+    },
+    {
+      "font": {
+        "bold": true,
+        "size": 14,
+        "color": {
+          "argb": "FF000000"
+        },
+        "name": "Times New Roman",
+        "family": 1
+      },
+      "border": {
+        "left": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        },
+        "right": {
+          "style": "thin",
+          "color": {
+            "indexed": 64
+          }
+        }
+      },
+      "fill": {
+        "type": "pattern",
+        "pattern": "none"
+      },
+      "alignment": {
+        "horizontal": "left",
+        "vertical": "middle"
+      }
+    }
+  ]
+}

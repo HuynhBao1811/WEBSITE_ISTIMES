@@ -6,6 +6,10 @@ export function attendance(d, c) {
     ? 'Đến muộn'
     : 'Đã đến';
 }
+export function ageLabel(d, date) {
+  if (!d || !date) return '';
+  return +date.slice(0, 4) - Number(d.slice(0, 4)) - Number(date.slice(5) < d.slice(5)) + ' tuổi';
+}
 export function summarize(rows, config, entries) {
   const groups = [];
   function add(label, counts) {
@@ -23,23 +27,12 @@ export function summarize(rows, config, entries) {
   }
   for (const [label, get] of [
     ['Khai báo', (r) => (r.submittedAt ? 'Đã khai báo' : 'Chưa khai báo')],
+    ['Phúc đáp', (r) => rsvpLabel(r.rsvp)],
     ['Điểm danh', (r) => attendance(r, config)],
     ['Chi đoàn', (r) => r.unit],
     ['Loại đại biểu', (r) => r.kind],
     ['Thẩm tra', (r) => r.review || 'Theo danh sách'],
-    [
-      'Độ tuổi tại ngày Đại hội',
-      (r) => {
-        const d = r.profile?.['dob'];
-        return d
-          ? String(
-              +config.date.slice(0, 4) -
-                Number(d.slice(0, 4)) -
-                Number(config.date.slice(5) < d.slice(5)),
-            ) + ' tuổi'
-          : '';
-      },
-    ],
+    ['Độ tuổi tại ngày Đại hội', (r) => ageLabel(r.profile?.dob, config.date)],
   ]) {
     const counts = new Map();
     for (const row of rows) {
@@ -59,4 +52,7 @@ export function summarize(rows, config, entries) {
     add(label, counts);
   }
   return groups;
+}
+export function rsvpLabel(value) {
+  return value === true ? 'Có tham dự' : value === false ? 'Không tham dự' : 'Chưa phúc đáp';
 }

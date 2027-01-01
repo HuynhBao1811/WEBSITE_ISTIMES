@@ -1,4 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
+import { rsvpLabel } from './statistics.mjs';
 import permissionLabels from './permissions.json';
 import { Component, inject, ChangeDetectorRef, OnDestroy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -40,6 +41,10 @@ export class Portal implements OnDestroy {
   personal = ['Trang chủ', 'Khai báo', 'Thẻ QR', 'Tài khoản'];
   user: any;
   mine: any;
+  rsvpLabel = rsvpLabel;
+  rsvpOnly = false;
+  rsvpChoice?: boolean;
+  rsvpFilter = '';
 
   config: any = {};
   settings: any = {};
@@ -171,6 +176,7 @@ export class Portal implements OnDestroy {
     this.unit = '';
     this.kind = '';
     this.filter = status;
+    this.rsvpFilter = '';
     this.profileFilters = {};
     this.showExtraFilters = false;
     this.page = 0;
@@ -188,6 +194,7 @@ export class Portal implements OnDestroy {
     return this.rows.filter(
       (r) =>
         (!this.unit || r.unit === this.unit) &&
+        (!this.rsvpFilter || rsvpLabel(r.rsvp) === this.rsvpFilter) &&
         (this.kind === '' || (r.kind || null) === this.kind) &&
         profile.every(([key, selected]) => {
           const value = r.profile?.[key] ?? (key === 'gender' ? r.gender : undefined);
@@ -251,6 +258,7 @@ export class Portal implements OnDestroy {
       }
       const changedDelegate =
         this.mine?._id !== data.mine?._id || this.mine?.submittedAt !== data.mine?.submittedAt;
+      if (changedDelegate) this.rsvpChoice = undefined;
       Object.assign(this, data);
       if (this.admin && this.tab === 2 && !this.config.checkinOpen) {
         if (this.replacement) this.resetScan();
@@ -317,6 +325,8 @@ export class Portal implements OnDestroy {
     this.cd.markForCheck();
   }
   go(tab: number, filter = '') {
+    this.rsvpOnly = false;
+    this.rsvpChoice = undefined;
     if (!this.allowedTab(tab)) return;
     this.resetScan();
     this.editGrant();
@@ -381,13 +391,24 @@ export class Portal implements OnDestroy {
       window.scrollTo(0, 0);
     }
   }
+  saveRsvp() {
+    if (this.rsvpChoice === undefined || this.rsvpChoice === this.mine.rsvp) return;
+    this.run(async () => {
+      const { rsvp, rsvpAt } = await this.auth.request('rsvp', { rsvp: this.rsvpChoice });
+      Object.assign(this.mine, { rsvp, rsvpAt });
+      this.rsvpChoice = undefined;
+      await this.refresh();
+      this.notify('Đã lưu phúc đáp.');
+    });
+  }
   submit() {
     if (this.mine?.submittedAt) return;
     this.run(async () => {
       clearTimeout(this.debounce);
       await this.pending;
       try {
-        await this.auth.request('survey', this.form);
+        await this.auth.request('survey', { ...this.form, rsvp: this.rsvpChoice });
+        this.rsvpChoice = undefined;
       } catch (error) {
         await this.refresh();
         throw error;

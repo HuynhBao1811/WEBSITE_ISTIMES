@@ -480,6 +480,12 @@
                   <option [ngValue]="null">Chưa có loại đại biểu</option>
                 </select>
                 @if (can('roster')) {
+                  <select aria-label="Phúc đáp" [(ngModel)]="rsvpFilter" (ngModelChange)="page = 0">
+                    <option value="">Tất cả phúc đáp</option>
+                    <option>Có tham dự</option>
+                    <option>Không tham dự</option>
+                    <option>Chưa phúc đáp</option>
+                  </select>
                   <select
                     aria-label="Giới tính"
                     [ngModel]="
@@ -544,6 +550,9 @@
                       <th>Chi đoàn</th>
                       <th>Loại đại biểu</th>
                       <th>Khai báo</th>
+                      @if (can('roster')) {
+                        <th>Phúc đáp</th>
+                      }
                       <th>Điểm danh</th>
                       <th>Thời gian</th>
                     </tr>
@@ -564,12 +573,15 @@
                         <td data-label="Chi đoàn">{{ r.unit || '—' }}</td>
                         <td data-label="Loại đại biểu">{{ r.kind || '—' }}</td>
                         <td data-label="Khai báo">{{ r.submittedAt ? 'Hoàn tất' : 'Chưa gửi' }}</td>
+                        @if (can('roster')) {
+                          <td data-label="Phúc đáp">{{ rsvpLabel(r.rsvp) }}</td>
+                        }
                         <td data-label="Điểm danh">{{ attendance(r, config) }}</td>
                         <td data-label="Thời gian">{{ time(r.arrived) }}</td>
                       </tr>
                     } @empty {
                       <tr>
-                        <td colspan="8">Không có đại biểu phù hợp.</td>
+                        <td [attr.colspan]="can('roster') ? 9 : 8">Không có đại biểu phù hợp.</td>
                       </tr>
                     }
                   </tbody>
@@ -817,6 +829,10 @@
                 Khai báo <b>{{ mine.submittedAt ? 'Đã hoàn thành' : 'Chưa hoàn thành' }}</b>
               </div>
               <div class="line">
+                <button class="link" (click)="go(1); rsvpOnly = true">Phúc đáp</button>
+                <b>{{ rsvpLabel(mine.rsvp) }}</b>
+              </div>
+              <div class="line">
                 Điểm danh <b>{{ attendance(mine, config) }}</b>
               </div>
               <button (click)="go(mine.submittedAt ? 2 : 1)">
@@ -825,8 +841,58 @@
             </section>
           }
           @if (tab === 1) {
+            <div class="tools">
+              <button
+                [class.plain]="rsvpOnly"
+                [attr.aria-pressed]="!rsvpOnly"
+                (click)="rsvpOnly = false"
+              >
+                Thông tin đại biểu
+              </button>
+              <button
+                [class.plain]="!rsvpOnly"
+                [attr.aria-pressed]="rsvpOnly"
+                (click)="rsvpOnly = true"
+              >
+                Phúc đáp
+              </button>
+            </div>
+            <ng-template #rsvpFields>
+              <h2>Phúc đáp tham dự Đại hội</h2>
+              <p>
+                {{ rsvpLabel(mine.rsvp) }}
+                @if (mine.rsvpAt) {
+                  · {{ time(mine.rsvpAt) }}
+                }
+              </p>
+              <label
+                >Bạn có tham dự Đại hội Đoàn Khoa không?
+                <select
+                  [disabled]="busy"
+                  [ngModel]="rsvpChoice ?? mine.rsvp ?? null"
+                  (ngModelChange)="rsvpChoice = $event"
+                  [ngModelOptions]="{ standalone: true }"
+                >
+                  <option [ngValue]="null" disabled>Chọn phúc đáp</option>
+                  <option [ngValue]="true">Có tham dự</option>
+                  <option [ngValue]="false">Không tham dự</option>
+                </select>
+              </label>
+              <p>
+                Bạn có thể cập nhật phúc đáp sau khi gửi phiếu. Ban Tổ chức sẽ điểm danh riêng tại
+                Đại hội.
+              </p>
+            </ng-template>
             <section>
-              @if (mine.submittedAt) {
+              @if (rsvpOnly) {
+                <ng-container *ngTemplateOutlet="rsvpFields" />
+                <button
+                  [disabled]="busy || rsvpChoice === undefined || rsvpChoice === mine.rsvp"
+                  (click)="saveRsvp()"
+                >
+                  {{ mine.rsvpAt ? 'Cập nhật phúc đáp' : 'Lưu phúc đáp' }}
+                </button>
+              } @else if (mine.submittedAt) {
                 <h2>Đã hoàn thành khai báo</h2>
                 <p>
                   Phiếu đã gửi lúc {{ time(mine.submittedAt) }}. Nếu cần bổ sung thông tin, vui lòng
@@ -959,9 +1025,10 @@
                         }}</b>
                       </div>
                     }
+                    <ng-container *ngTemplateOutlet="rsvpFields" />
                     <p class="alert">
-                      Mỗi đại biểu chỉ gửi phiếu một lần. Sau khi gửi, bạn chỉ có thể xem lại thông
-                      tin.
+                      Mỗi đại biểu chỉ gửi phiếu khai báo một lần. Nếu đã chọn phúc đáp, câu trả lời
+                      sẽ được lưu cùng phiếu.
                     </p>
                     <label
                       ><input type="checkbox" name="confirm" required [(ngModel)]="confirmed" /> Tôi
@@ -1079,6 +1146,15 @@
         }
         <p>{{ detail.fullName || detail.mssv || detail.email }}</p>
         @if (can('roster')) {
+          <div class="line">
+            Phúc đáp
+            <b
+              >{{ rsvpLabel(detail.rsvp) }}
+              @if (detail.rsvpAt) {
+                · {{ time(detail.rsvpAt) }}
+              }
+            </b>
+          </div>
           <label
             >MSSV<input [readonly]="!detail.missingMssv" maxlength="32" [(ngModel)]="detail.mssv"
           /></label>

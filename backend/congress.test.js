@@ -58,6 +58,7 @@ test('roster, private survey, password, concurrent scans and frozen reports', as
   await call('state', null, '', 401);
   assert.equal((await call('state', null, user)).mine, null);
   await call('survey', {}, user, 403);
+  await call('rsvp', { rsvp: true }, user, 403);
   const row = { email, mssv: 'K001', id: 'ĐB-001', unit: 'K01', fullName: 'Test' };
   await call('import', { rows: [row] });
   await call(
@@ -83,12 +84,24 @@ test('roster, private survey, password, concurrent scans and frozen reports', as
   const survey = { dob: '2004-01-01', email: 'other@example.org', checkedIn: true };
   for (const [k, v] of Object.entries(require('../src/app/fields.json')))
     survey[k] = k === 'achievements' ? [] : v[1];
-  await call('survey', survey, user);
+  await call('rsvp', { rsvp: 'false' }, user, 400);
+  await call('rsvp', { rsvp: false }, user);
+  const beforeSurvey = (await call('state', null, user)).mine;
+  assert.equal(beforeSurvey.rsvp, false);
+  assert.ok(!beforeSurvey.qr && !beforeSurvey.submittedAt);
+  await call('survey', { ...survey, rsvp: true }, user);
   const submitted = (await call('state', null, user)).mine;
+  assert.equal(submitted.rsvp, true);
   await call('survey', { ...survey, dob: '2000-01-01' }, user, 409);
   await call('draft', { gender: 'Nam' }, user, 409);
   assert.deepEqual((await call('state', null, user)).mine, submitted);
+  await call('rsvp', { rsvp: false, checkedIn: true }, user);
+  assert.equal((await call('rsvp', { rsvp: false }, user)).duplicate, true);
+  assert.equal((await call('state')).rows[0].rsvp, false);
   const { mine, rows } = await call('state', null, user);
+  assert.equal(mine.qr, submitted.qr);
+  assert.equal(mine.submittedAt, submitted.submittedAt);
+  assert.deepEqual(mine.profile, submitted.profile);
   assert.equal(rows.length, 0);
   assert.equal(mine.email, email);
   assert.equal(mine.checkedIn, false);
@@ -111,6 +124,8 @@ test('roster, private survey, password, concurrent scans and frozen reports', as
   assert.equal((await call('checkin', { manual: true, code: row.id })).duplicate, true);
   assert.equal((await call('audit')).filter((r) => r.action === 'Cổng điểm danh').length, 3);
   const report = await call('reports', {});
+  await call('rsvp', { rsvp: true }, user);
+  assert.equal((await call('reports/' + report.id)).rows[0].rsvp, false);
   await call('manage', { id: row.id, action: 'Hủy điểm danh', reason: 'test' });
   await call('manage', { id: row.id, action: 'Thu hồi QR' });
   await call('checkin', { code: mine.qr }, admin, 404);
