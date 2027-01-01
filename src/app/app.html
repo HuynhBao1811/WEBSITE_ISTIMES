@@ -77,10 +77,16 @@
           @if (tab === 0) {
             <section class="hero">
               <div class="eyebrow">ĐOÀN TNCS HỒ CHÍ MINH</div>
-              <h2>{{ bannerTitle }}</h2>
-              <div>
-                {{ config.date.split('-').reverse().join('/') }} {{ config.term }}
-                {{ config.place }}
+              <h2>{{ bannerTitle }}</h2>            
+              <div style="font-weight: 550; color: #ffffff;">
+                LẦN THỨ VIII, NHIỆM KỲ {{ config.term }}
+              </div>            
+              <div style="margin-top: 10px; line-height: 1.8; font-weight: 300;">
+                <div>
+                  Thời gian dự kiến: 13g00,
+                  {{ config.date.split('-').reverse().join('/') }}
+                </div>
+                <div>Địa điểm: {{ config.place }}</div>
               </div>
             </section>
             <div class="metrics">
@@ -174,7 +180,7 @@
                     @for (k of columns; track k; let i = $index) {
                       @if (k === 'id') {
                         <label
-                          >Mã ĐB<input readonly value="Tự cấp khi lưu · IS_001, IS_002…"
+                          >Mã ĐB<input readonly value="Tự cấp khi lưu - IS_001, IS_002…"
                         /></label>
                       } @else {
                         @if (k === 'kind') {
@@ -490,9 +496,9 @@
                 <select aria-label="Trạng thái" [(ngModel)]="filter" (ngModelChange)="page = 0">
                   <option value="">Tất cả trạng thái</option>
                   <option value="summoned">Được triệu tập</option>
-                  <option value="submittedSummoned">Triệu tập · Đã khai báo</option>
-                  <option value="pendingSummoned">Triệu tập · Chưa khai báo</option>
-                  <option value="missingSummoned">Triệu tập · Chưa có mặt</option>
+                  <option value="submittedSummoned">Triệu tập - Đã khai báo</option>
+                  <option value="pendingSummoned">Triệu tập - Chưa khai báo</option>
+                  <option value="missingSummoned">Triệu tập - Chưa có mặt</option>
                   <option value="submitted">Đã khai báo</option>
                   <option value="pending">Chưa khai báo</option>
                   <option value="arrived">Có mặt</option>
@@ -570,7 +576,7 @@
                 </table>
               </div>
               <div class="tools">
-                {{ filtered.length }} đại biểu · Trang {{ page + 1
+                {{ filtered.length }} đại biểu - Trang {{ page + 1
                 }}<button class="plain push" [disabled]="!page" (click)="page = page - 1">
                   Trước</button
                 ><button
@@ -615,7 +621,7 @@
                     @for (v of g.items; track v.name) {
                       <div class="line">
                         <span>{{ v.name }}</span
-                        ><b>{{ v.count }} · {{ v.percent }}</b>
+                        ><b>{{ v.count }} - {{ v.percent }}</b>
                       </div>
                       <progress [value]="v.count" [max]="summonedCount || 1"></progress>
                     }
@@ -712,7 +718,7 @@
                     }
                     <fieldset [disabled]="busy">
                       <legend>
-                        Quyền nghiệp vụ · {{ selected.size }}/{{ permissionOptions.length }}
+                        Quyền nghiệp vụ - {{ selected.size }}/{{ permissionOptions.length }}
                       </legend>
                       @if (!selected.size) {
                         <p>
@@ -778,10 +784,22 @@
           }
         } @else if (mine) {
           @if (tab === 0) {
-            <section class="hero">
-              <div class="eyebrow">ĐẠI BIỂU · {{ mine.id }}</div>
-              <h2>{{ bannerTitle }}</h2>
-              {{ config.date.split('-').reverse().join('/') }} {{ config.place }} {{ config.term }}
+          <section class="hero">
+            <div class="eyebrow delegate-header">
+              <span>ĐẠI BIỂU</span>
+              <span class="delegate-code">{{ mine.id }}</span>
+            </div>
+            <h2>{{ bannerTitle }}</h2>
+            <div style="font-weight: 550; color: #ffffff;">
+              LẦN THỨ VIII, NHIỆM KỲ {{ config.term }}
+            </div>
+              <div style="margin-top: 10px; line-height: 1.8; font-weight: 300;">
+                <div>
+                  Thời gian dự kiến: 13g00,
+                  {{ config.date.split('-').reverse().join('/') }}
+                </div>
+                <div>Địa điểm: {{ config.place }}</div>
+              </div>
             </section>
             <section>
               <p>Xin chào đồng chí</p>
@@ -789,7 +807,8 @@
               @if (mine.needsIdentity) {
                 <p>Vui lòng bổ sung thông tin còn thiếu ở bước đầu tiên của phiếu khai báo.</p>
               } @else {
-                <p>{{ mine.mssv }} · {{ mine.unit }}</p>
+                <p>Mã số sinh viên: {{ mine.mssv }}</p>
+                <p>Chi Đoàn: {{ mine.unit }}</p>
               }
               <div class="line">
                 Danh sách triệu tập <b>{{ mine.kind }}</b>

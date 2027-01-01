@@ -505,13 +505,33 @@ section {
   white-space: pre-line;
   font-size: clamp(21px, 2vw, 29px);
   max-width: 100%;
-  margin: 10px 0 18px;
+  margin: 10px 0 8px;
   line-height: 1.4;
 }
 .eyebrow {
   letter-spacing: 1.7px;
   font-size: 12px;
   font-weight: 600;
+}
+.personal .hero .delegate-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.personal .hero .delegate-code {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 12px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 6px;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .metrics,
 .grid {
